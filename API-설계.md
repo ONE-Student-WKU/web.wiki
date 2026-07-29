@@ -446,10 +446,13 @@
 ### 9.1 동작 흐름 (확정)
 1. 사용자가 "이번 학기 내 시간표 알려줘" 입력
 2. `POST /api/chat` 호출
-3. 서버가 Gemini에 메시지 + "사용 가능한 도구 목록"(아래 표)을 함께 전달
-4. 모델이 "시간표 조회가 필요하다"고 판단하면 `tool_call`로 `getMyRegistration` 요청
-5. 서버는 실제로 [5.3 수강신청 조회](#53-수강신청-조회) 로직을 호출해 결과를 모델에 다시 전달
-6. 모델이 결과를 바탕으로 자연어 답변을 생성 → `reply`로 응답
+3. 서버는 해당 `conversationId`의 **기존 대화 이력(`chat_messages`)을 전부 불러와** 이번 메시지와 함께 모델에 전달 (같은 대화 안에서는 이전에 답한 내용을 다시 안 물어도 되는 이유가 이것 — 별도 "기억 저장소"는 만들지 않음, **확정**)
+4. 서버가 Gemini에 메시지+이력 + "사용 가능한 도구 목록"(아래 표)을 함께 전달
+5. 모델이 "시간표 조회가 필요하다"고 판단하면 `tool_call`로 `getMyRegistration` 요청
+6. 서버는 실제로 [5.3 수강신청 조회](#53-수강신청-조회) 로직을 호출해 결과를 모델에 다시 전달
+7. 모델이 결과를 바탕으로 자연어 답변을 생성 → `reply`로 응답
+
+**대화(conversation) 생명주기 (확정)**: 학생당 "현재 진행 중인 대화" 1개를 기본으로 계속 이어갑니다. `conversationId`를 안 보내면 서버가 그 학생의 **가장 최근 활성 대화**를 자동으로 이어서 씁니다(없으면 새로 생성). 완전히 새로 시작하고 싶을 때만 `newConversation:true`를 보내 새 대화를 만듭니다. 대화가 길어질수록 매번 전체 이력을 모델에 보내 비용이 늘어나는 점은 인지하고 있으며, 실사용 후 필요하면 오래된 메시지 요약/절단을 추후 검토합니다 (지금은 대응 불필요).
 
 ### 9.2 챗봇에 연결할 도구(tool) 예시
 **도구 개수 관련**: 도구가 너무 많으면(20~30개) 모델이 비슷한 이름의 도구 중 무엇을 호출할지 헷갈려 정확도가 떨어질 수 있습니다. 처음엔 학생들이 실제로 자주 물어볼 법한 것(시간표/성적/출결/신청 상태) 위주로 8~10개만 연결하고, 필요할 때 추가하는 방식을 제안합니다 (확인 필요 — 아래 목록에 ✅ 표시된 것이 1차 우선순위 제안).
@@ -482,8 +485,8 @@
 ### 9.3 API
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/chat` | `message: String, conversationId?: String` | 대화 1턴 처리. 모델이 쓰기 도구를 호출했다면 그 결과를 `actions`에 함께 반환 |
-| GET | `/api/chat/history?conversationId=` | - | 이전 대화 조회 |
+| POST | `/api/chat` | `message: String, conversationId?: String, newConversation?: Boolean` | 대화 1턴 처리. `conversationId` 생략 시 가장 최근 활성 대화를 이어감(없으면 새로 생성). `newConversation:true`면 무조건 새 대화 시작. 모델이 쓰기 도구를 호출했다면 그 결과를 `actions`에 함께 반환 |
+| GET | `/api/chat/history?conversationId=` | - | 이전 대화 조회. `conversationId` 생략 시 최근 활성 대화 기준 |
 | DELETE | `/api/chat/:conversationId` | - | 대화 삭제 |
 
 | Response status | data |
