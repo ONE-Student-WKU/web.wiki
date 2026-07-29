@@ -2,7 +2,7 @@
 
 > [Home](Home)의 기능 리스트 + 화면 목업을 근거로 작성했습니다.
 > 이 프로젝트는 **mock 데이터 기반의 예시 시스템**입니다. "신청" 버튼을 누르면 실제 인트라넷에 신청되는 게 아니라, 이 시스템 DB 안에서 마치 신청이 접수된 것처럼 상태만 바뀝니다. **승인자가 존재하지 않으므로 승인/반려 액션은 설계에 포함하지 않습니다.**
-> 이번 버전부터 **실제 회원가입/로그인** 기능이 이 문서 범위에 들어왔고, 신규 가입 학생마다 학사 데이터를 어떻게 채울지는 "템플릿 배정" 방식을 기본안으로 제안 중입니다 (`0.7` 참고, **확인 필요**).
+> 이번 버전부터 **실제 회원가입/로그인** 기능이 이 문서 범위에 들어왔습니다. 신규 가입 학생 데이터는 "템플릿 배정" 방식(컴퓨터·소프트웨어공학과 10개 과목)으로 확정했습니다 (`0.7` 참고).
 
 ## 0. 공통 규칙
 
@@ -49,7 +49,7 @@
 
 **공유 카탈로그 (모든 학생이 공통으로 참조)**
 - `colleges` / `departments` : 단과대/학과 마스터 (시간표 검색, 회원가입 학과 선택에도 사용)
-- `professors` : 교수 마스터. **인원 규모는 0.7 템플릿 전략과 연동해서 재검토** (확인 필요)
+- `professors` : 교수 마스터. 0.7에서 확정된 "컴퓨터·소프트웨어공학과 10개 과목" 템플릿에 배정된 교수만큼만 시드 (과목당 교수 1명 기준 최대 10명, 겹치면 더 적음)
 - `courses` : 과목 마스터(courseCode, courseName, credits, category) — 시간/분반과 분리
 - `course_offerings` : **학기별 개설강좌**. `offeringId`(surrogate PK) + `UNIQUE(courseCode, year, semester, section)` 복합 유니크 제약. 요일/교시/강의실/담당교수를 여기에 저장.
   > "복합키 구조"로 진행하되, 실제 구현은 자동증가 PK + 복합 UNIQUE 인덱스 조합을 추천합니다. `attendance_records`, `student_courses`, `grades` 등 자식 테이블이 4개 컬럼을 전부 FK로 들고 다니지 않고 `offeringId` 하나만 참조하면 되어 관리가 훨씬 쉬워집니다. 순수 다중 컬럼 PK를 원하시면 말씀해주세요.
@@ -61,15 +61,14 @@
 - `home_shortcuts` : 학생별 홈 화면 바로가기 커스터마이징
 - `chat_conversations` / `chat_messages` : 챗봇 대화 이력
 
-### 0.7 (제안, 확인 필요) 신규 가입 학생 데이터 채우기 전략
-실제 회원가입이 열리면 가입자마다 시간표·성적·출결 데이터가 있어야 합니다. **"템플릿 배정" 방식을 제안**합니다.
+### 0.7 신규 가입 학생 데이터 채우기 전략 (확정)
+**템플릿 배정 방식으로 진행합니다.** 1차 스코프는 템플릿 1개, **컴퓨터·소프트웨어공학과 · 개설과목 10개**로 시작합니다.
 
-- 미리 몇 개의 "학생 프로필 템플릿"(예: 컴퓨터·소프트웨어공학과 3학년, 간호학과 2학년 등)을 시드로 만들어둡니다.
-- 회원가입 시 학생이 선택한 학과에 맞는 템플릿을 배정하고, 템플릿의 과목/성적/출결 데이터를 **그 학생 소유의 행(row)으로 복사**합니다 (템플릿 원본을 공유 참조하면 한 학생의 수업평가 제출/성적정정 요청이 다른 학생에게도 보이는 문제가 생기므로, 반드시 복사).
-- 회원가입 시 학과 선택지는 템플릿이 준비된 학과로 제한 (`GET /api/common/departments`가 이 목록을 제공).
-- `professors`/`courses`는 템플릿에 포함된 학과 수만큼만 있으면 되므로, 가입자 수와 무관하게 소규모(예: 2~3개 학과, 교수 10명 내외)로 시작 가능.
-
-이 방향으로 진행해도 될지, 템플릿 개수/대상 학과를 몇 개로 시작할지 확인 부탁드립니다.
+- 템플릿의 과목/시간표/성적/출결 데이터를 회원가입 시 **그 학생 소유의 행(row)으로 복사**합니다 (원본을 공유 참조하면 한 학생의 수업평가 제출/성적정정 요청이 다른 학생에게도 보이는 문제가 생기므로 반드시 복사).
+- 회원가입 시 학과는 템플릿이 1개뿐이므로 **컴퓨터·소프트웨어공학과로 고정**됩니다. 선택 UI를 굳이 보여줄 필요 없이 서버가 자동 배정해도 됩니다. `GET /api/common/departments`는 템플릿이 늘어날 때를 대비해 남겨두되, 현재는 1건만 반환합니다.
+- `professors`도 이 10개 과목에 배정된 교수만큼만 시드 (최대 10명).
+- 10개 과목은 **"현재 학기 개설강좌"**(`course_offerings`) 기준입니다. [7.3 이수과목 확인 리스트](#73-이수과목-확인-리스트)나 [7.4 전체 성적 조회](#74-전체-성적-조회)처럼 **과거 학기 누적 이력**을 보여주는 화면은 이 10개와 별도로, 이미 지나간 학기의 결과로 미리 만들어진 mock 시드를 그대로 사용합니다 (예: "이수과목확인리스트" 화면의 이산수학·데이터구조 등은 현재 개설 10과목에 없어도 됨). `(가정)` 이 해석이 맞는지만 확인 부탁드립니다.
+- **다음 단계**: 실제 10개 과목명 + 담당교수 리스트를 알려주시면 시드 데이터로 확정하겠습니다.
 
 ---
 
@@ -78,13 +77,13 @@
 ### 1.1 회원가입
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/auth/signup` | `password: String, name: String, department: String` | `studentId`는 서버가 자동 발급 (**확인 필요**: 입학년도+순번 형태로 생성할지, 사용자가 직접 입력하게 할지) |
+| POST | `/api/auth/signup` | `password: String, name: String` | `studentId`는 서버가 **자동 발급** (확정). 형식: `입학년도(4자리) + 순번(4자리)`, 예: 2026년 가입자 첫 번째 → `20260001`. 학과는 템플릿이 1개뿐이라 입력받지 않고 서버가 컴퓨터·소프트웨어공학과로 고정 배정 |
 
 | Response status | data |
 |---|---|
-| 201 | `{ "status":201, "code":"SIGNUP_SUCCESS", "message":null, "data":{ "studentId":"20268421", "name":"홍길동", "department":"컴퓨터·소프트웨어공학과" } }` |
+| 201 | `{ "status":201, "code":"SIGNUP_SUCCESS", "message":null, "data":{ "studentId":"20260001", "name":"홍길동", "department":"컴퓨터·소프트웨어공학과" } }` |
 | 400 | `{ "status":400, "code":"REQUIRED_PASSWORD", "message":null, "data":null }` |
-| 400 | `{ "status":400, "code":"UNSUPPORTED_DEPARTMENT", "message":null, "data":null }` |
+| 400 | `{ "status":400, "code":"REQUIRED_NAME", "message":null, "data":null }` |
 
 가입 성공 시 서버 내부적으로 0.7의 템플릿 데이터 복사가 함께 일어납니다.
 
@@ -117,7 +116,7 @@
 ### 2.2 단과대/학과 목록 조회
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| GET | `/api/common/departments` | - | 학과별시간표 검색창, 회원가입 학과 선택 등에서 공통 사용 |
+| GET | `/api/common/departments` | - | 학과별시간표 검색창 등에서 사용. 현재는 템플릿이 1개라 컴퓨터·소프트웨어공학과 1건만 반환 (템플릿 추가 시 확장) |
 
 | Response status | data |
 |---|---|
@@ -445,6 +444,7 @@
 6. 모델이 결과를 바탕으로 자연어 답변을 생성 → `reply`로 응답
 
 ### 9.2 챗봇에 연결할 도구(tool) 예시
+**조회(읽기) 도구**
 | 도구 이름 | 내부적으로 재사용하는 API |
 |---|---|
 | `getMyProfile` | `GET /api/me` |
@@ -453,20 +453,37 @@
 | `getMyOverallGrades` | `GET /api/grades/overall` |
 | `getMyAttendance` | `GET /api/attendance` / `GET /api/attendance/:courseId` |
 | `getMyAcademicStatusHistory` | `GET /api/academic-status/leave`, `GET /api/academic-status/withdrawal` |
+| `getMyOfficialLeaveHistory` | `GET /api/attendance/official-leave` |
 | `getAcademicCalendar` | `GET /api/common/academic-calendar` |
 
-> **제안**: 1차 스코프에서는 **조회(GET)성 도구만** 연결하고, "휴학 신청해줘" 같은 쓰기 액션은 챗봇이 직접 실행하지 않고 "해당 메뉴로 안내"만 하는 걸 권장합니다 (오작동/오해로 실제 신청이 들어가는 걸 방지). 이 부분 동의하시면 확정하겠습니다.
+**실행(쓰기) 도구 — 챗봇이 직접 신청/제출까지 처리 (확정)**
+| 도구 이름 | 내부적으로 재사용하는 API |
+|---|---|
+| `applyLeave` / `applyReturn` | `POST /api/academic-status/leave` |
+| `cancelLeave` | `DELETE /api/academic-status/leave/:requestId` |
+| `applyWithdrawal` | `POST /api/academic-status/withdrawal` |
+| `cancelWithdrawal` | `DELETE /api/academic-status/withdrawal/:requestId` |
+| `applyOfficialLeave` | `POST /api/attendance/official-leave` |
+| `cancelOfficialLeave` | `DELETE /api/attendance/official-leave/:requestId` |
+| `submitCourseEvaluation` | `POST /api/courses/evaluation/:courseId` |
+| `requestGradeCorrection` | `POST /api/grades/semester/:recordId/correction-request` |
+| `applyRefund` | `POST /api/tuition/refund` |
+
+> **안전장치 제안**: 쓰기 도구는 모델이 사용자 메시지만 보고 바로 실행하기보다, **"이 내용으로 접수할까요?" 한 번 되묻고 사용자가 확인하면 그다음 턴에 실제로 tool_call을 실행**하는 2단계 확인 플로우를 권장합니다. (mock 데이터라 실제 피해는 없지만, "농담으로 자퇴 신청해줘" 같은 말에도 즉시 상태가 바뀌면 데모 경험이 이상해질 수 있어서입니다.) 이 확인 플로우 자체는 프롬프트 설계 영역이라 API 스펙에는 영향 없고, 아래 응답의 `actions` 필드로 결과만 프론트에 알려주면 됩니다.
 
 ### 9.3 API
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/chat` | `message: String, conversationId?: String` | 대화 1턴 처리 |
+| POST | `/api/chat` | `message: String, conversationId?: String` | 대화 1턴 처리. 모델이 쓰기 도구를 호출했다면 그 결과를 `actions`에 함께 반환 |
 | GET | `/api/chat/history?conversationId=` | - | 이전 대화 조회 |
 | DELETE | `/api/chat/:conversationId` | - | 대화 삭제 |
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"CHAT_REPLY_SUCCESS", "message":null, "data":{ "conversationId":"c_9f21", "reply":"이번 학기 시간표는 월요일 1,2교시 빅데이터...", "usedTools":["getMyRegistration"] } }` |
+| 200 (조회만) | `{ "status":200, "code":"CHAT_REPLY_SUCCESS", "message":null, "data":{ "conversationId":"c_9f21", "reply":"이번 학기 시간표는 월요일 1,2교시 빅데이터...", "usedTools":["getMyRegistration"], "actions":[] } }` |
+| 200 (신청 실행) | `{ "status":200, "code":"CHAT_REPLY_SUCCESS", "message":null, "data":{ "conversationId":"c_9f21", "reply":"휴학 신청이 접수되었어요. 상태는 학적관리 메뉴에서 확인할 수 있어요.", "usedTools":["applyLeave"], "actions":[ { "tool":"applyLeave", "resultCode":"LEAVE_REQUEST_SUCCESS", "data":{ "requestId":12, "status":"PENDING" } } ] } }` |
+
+프론트는 `actions` 배열이 있으면 "휴학 신청이 접수되었습니다" 같은 카드 UI를 자연어 답변과 별도로 렌더링할 수 있습니다.
 
 ---
 
@@ -479,9 +496,8 @@
 ---
 
 ## 남은 확인 사항
-- [ ] **0.7 템플릿 배정 전략 확정** (템플릿 개수, 대상 학과, 데이터 복사 vs 공유 참조)
-- [ ] 회원가입 시 `studentId` 자동발급 방식 (입학년도+순번 등 포맷)
-- [ ] `professors` 최종 인원 규모 (템플릿 대상 학과 확정되면 같이 결정)
+- [ ] **10개 과목의 실제 과목명 + 담당교수 리스트** (0.7 템플릿 시드용)
+- [ ] 이수과목확인리스트/전체성적조회 같은 "과거 학기 이력"이 현재 개설 10과목과 별개의 mock 시드라는 가정(0.7)이 맞는지
 - [ ] 휴복학/자퇴/공결 등 유형별 신청 취소 가능 기간의 구체적인 날짜/기간 정책
-- [ ] 9번 AI 챗봇: 쓰기 액션(신청류)을 챗봇이 직접 트리거할지 여부
+- [ ] 9번 AI 챗봇의 "2단계 확인 후 실행" 안전장치 제안에 대한 동의 여부
 - [ ] 추가로 전달 예정인 화면 목업 반영
