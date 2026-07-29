@@ -1,4 +1,4 @@
-# API 설계 (초안 v3)
+# API 설계 (초안 v3.5)
 
 > [Home](Home)의 기능 리스트 + 화면 목업을 근거로 작성했습니다.
 > 이 프로젝트는 **mock 데이터 기반의 예시 시스템**입니다. "신청" 버튼을 누르면 실제 인트라넷에 신청되는 게 아니라, 이 시스템 DB 안에서 마치 신청이 접수된 것처럼 상태만 바뀝니다. **승인자가 존재하지 않으므로 승인/반려 액션은 설계에 포함하지 않습니다.**
@@ -113,7 +113,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"ME_SUCCESS", "message":null, "data":{ "studentId":"20232338", "name":"홍길동", "college":"창의공과대학", "department":"컴퓨터·소프트웨어공학과", "grade":2, "advisorProfessor":{ "professorId":"P1023", "name":"이상원" } } }` |
+| 200 | `{ "status":200, "code":"ME_SUCCESS", "message":null, "data":{ "studentId":"20232338", "email":"hong@example.com", "name":"홍길동", "college":"창의공과대학", "department":"컴퓨터·소프트웨어공학과", "grade":2, "advisorProfessor":{ "professorId":"P1023", "name":"이상원" } } }` |
 
 ### 2.2 단과대/학과 목록 조회
 | Request method | url | body | 설명 |
@@ -303,7 +303,7 @@
 |---|---|
 | 201 | `{ "status":201, "code":"EVALUATION_SUBMIT_SUCCESS", "message":null, "data":{ "offeringId":214, "submitted":true, "submittedAt":"2026-07-29" } }` |
 | 409 | `{ "status":409, "code":"ALREADY_SUBMITTED", "message":null, "data":null }` |
-| 200 | `{ "status":200, "code":"NOT_IN_EVALUATION_PERIOD", "message":null, "data":null }` |
+| 200 | `{ "status":200, "code":"NOT_IN_COURSE_EVALUATION_PERIOD", "message":null, "data":null }` |
 
 ---
 
@@ -348,7 +348,7 @@
 |---|---|
 | 201 | `{ "status":201, "code":"OFFICIAL_LEAVE_REQUEST_SUCCESS", "message":null, "data":{ "requestId":9, "approvalStatus":"PENDING" } }` |
 | 400 | `{ "status":400, "code":"REQUIRED_REASON", "message":null, "data":null }` |
-| 200 | `{ "status":200, "code":"NOT_IN_OFFICIAL_LEAVE_PERIOD", "message":null, "data":null }` |
+| 200 | `{ "status":200, "code":"NOT_IN_OFFICIAL_LEAVE_APPLICATION_PERIOD", "message":null, "data":null }` |
 
 ### 6.5 공결 신청 취소
 | Request method | url | body | 설명 |
@@ -383,7 +383,7 @@
 |---|---|
 | 201 | `{ "status":201, "code":"CORRECTION_REQUEST_SUCCESS", "message":null, "data":{ "recordId":123, "requestedAt":"2026-07-29" } }` |
 | 409 | `{ "status":409, "code":"ALREADY_REQUESTED", "message":null, "data":null }` |
-| 200 | `{ "status":200, "code":"NOT_IN_CORRECTION_PERIOD", "message":null, "data":null }` |
+| 200 | `{ "status":200, "code":"NOT_IN_GRADE_CORRECTION_PERIOD", "message":null, "data":null }` |
 
 ### 7.3 이수과목 확인 리스트
 | Request method | url | body | 설명 |
@@ -429,13 +429,15 @@
 ### 8.3 환불 신청
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/tuition/refund` | `reason: String, personalInfoConsent: Boolean, refundAccount: { bank: String, accountNumber: String, holderName: String }` | 환불 대상자가 아니면 신청 자체가 거부됨 (목업의 "환불대상자가 아닙니다" 알럿) |
+| POST | `/api/tuition/refund` | `reason: String, personalInfoConsent: Boolean, refundAccount: { bank: String, accountNumber: String, holderName: String }, withdrawalRequestId?: Number` | 환불 대상자가 아니면 신청 자체가 거부됨 (목업의 "환불대상자가 아닙니다" 알럿). `withdrawalRequestId`는 자퇴로 인한 환불일 때만 전달(선택), 등록금 과오납 등 자퇴와 무관한 환불도 있을 수 있어 선택값으로 둠 |
 
 | Response status | data |
 |---|---|
-| 201 | `{ "status":201, "code":"REFUND_REQUEST_SUCCESS", "message":null, "data":{ "requestId":5, "result":"PENDING" } }` |
+| 201 | `{ "status":201, "code":"REFUND_REQUEST_SUCCESS", "message":null, "data":{ "requestId":5, "withdrawalRequestId":7, "result":"PENDING" } }` |
 | 400 | `{ "status":400, "code":"REQUIRED_PERSONAL_INFO_CONSENT", "message":null, "data":null }` |
 | 200 | `{ "status":200, "code":"NOT_REFUND_TARGET", "message":null, "data":null }` |
+
+> `withdrawalRequestId`가 전달되면 서버는 해당 자퇴신청 레코드의 `refundRequestId`도 함께 채워서 [3.4 자퇴 신청 내역 조회](#34-자퇴-신청-내역-조회)에서 역참조할 수 있게 합니다.
 
 ---
 
@@ -455,30 +457,32 @@
 **대화(conversation) 생명주기 (확정)**: 학생당 "현재 진행 중인 대화" 1개를 기본으로 계속 이어갑니다. `conversationId`를 안 보내면 서버가 그 학생의 **가장 최근 활성 대화**를 자동으로 이어서 씁니다(없으면 새로 생성). 완전히 새로 시작하고 싶을 때만 `newConversation:true`를 보내 새 대화를 만듭니다. 대화가 길어질수록 매번 전체 이력을 모델에 보내 비용이 늘어나는 점은 인지하고 있으며, 실사용 후 필요하면 오래된 메시지 요약/절단을 추후 검토합니다 (지금은 대응 불필요).
 
 ### 9.2 챗봇에 연결할 도구(tool) 예시
-**도구 개수 관련**: 도구가 너무 많으면(20~30개) 모델이 비슷한 이름의 도구 중 무엇을 호출할지 헷갈려 정확도가 떨어질 수 있습니다. 처음엔 학생들이 실제로 자주 물어볼 법한 것(시간표/성적/출결/신청 상태) 위주로 8~10개만 연결하고, 필요할 때 추가하는 방식을 제안합니다 (확인 필요 — 아래 목록에 ✅ 표시된 것이 1차 우선순위 제안).
-| 도구 이름 | 내부적으로 재사용하는 API |
-|---|---|
-| `getMyProfile` | `GET /api/me` |
-| `getMyRegistration` | `GET /api/courses/registration` |
-| `getMySemesterGrades` | `GET /api/grades/semester` |
-| `getMyOverallGrades` | `GET /api/grades/overall` |
-| `getMyAttendance` | `GET /api/attendance` / `GET /api/attendance/:courseId` |
-| `getMyAcademicStatusHistory` | `GET /api/academic-status/leave`, `GET /api/academic-status/withdrawal` |
-| `getMyOfficialLeaveHistory` | `GET /api/attendance/official-leave` |
-| `getAcademicCalendar` | `GET /api/common/academic-calendar` |
+**도구 개수 관련**: 도구가 너무 많으면(20~30개) 모델이 비슷한 이름의 도구 중 무엇을 호출할지 헷갈려 정확도가 떨어질 수 있습니다. 처음엔 학생들이 실제로 자주 물어볼 법한 것(시간표/성적/출결/신청) 위주로 8~10개만 연결하고, 필요할 때 추가하는 방식을 제안합니다. 아래 `✅`가 1차 우선순위 제안입니다 (**동의 여부 확인 필요**).
+| 도구 이름 | 내부적으로 재사용하는 API | 1차 우선순위 |
+|---|---|---|
+| `getMyProfile` | `GET /api/me` | ✅ |
+| `getMyRegistration` | `GET /api/courses/registration` | ✅ |
+| `getMySemesterGrades` | `GET /api/grades/semester` | ✅ |
+| `getMyOverallGrades` | `GET /api/grades/overall` | |
+| `getMyAttendance` | `GET /api/attendance` / `GET /api/attendance/:offeringId` | ✅ |
+| `getMyAcademicStatusHistory` | `GET /api/academic-status/leave`, `GET /api/academic-status/withdrawal` | |
+| `getMyOfficialLeaveHistory` | `GET /api/attendance/official-leave` | |
+| `getAcademicCalendar` | `GET /api/common/academic-calendar` | ✅ |
 
 **실행(쓰기) 도구 — 챗봇이 직접 신청/제출까지 처리 (확정)**
-| 도구 이름 | 내부적으로 재사용하는 API |
-|---|---|
-| `applyLeave` / `applyReturn` | `POST /api/academic-status/leave` |
-| `cancelLeave` | `DELETE /api/academic-status/leave/:requestId` |
-| `applyWithdrawal` | `POST /api/academic-status/withdrawal` |
-| `cancelWithdrawal` | `DELETE /api/academic-status/withdrawal/:requestId` |
-| `applyOfficialLeave` | `POST /api/attendance/official-leave` |
-| `cancelOfficialLeave` | `DELETE /api/attendance/official-leave/:requestId` |
-| `submitCourseEvaluation` | `POST /api/courses/evaluation/:courseId` |
-| `requestGradeCorrection` | `POST /api/grades/semester/:recordId/correction-request` |
-| `applyRefund` | `POST /api/tuition/refund` |
+| 도구 이름 | 내부적으로 재사용하는 API | 1차 우선순위 |
+|---|---|---|
+| `applyLeave` / `applyReturn` | `POST /api/academic-status/leave` | ✅ |
+| `cancelLeave` | `DELETE /api/academic-status/leave/:requestId` | |
+| `applyWithdrawal` | `POST /api/academic-status/withdrawal` | |
+| `cancelWithdrawal` | `DELETE /api/academic-status/withdrawal/:requestId` | |
+| `applyOfficialLeave` | `POST /api/attendance/official-leave` | ✅ |
+| `cancelOfficialLeave` | `DELETE /api/attendance/official-leave/:requestId` | |
+| `submitCourseEvaluation` | `POST /api/courses/evaluation/:offeringId` | ✅ |
+| `requestGradeCorrection` | `POST /api/grades/semester/:recordId/correction-request` | |
+| `applyRefund` | `POST /api/tuition/refund` | |
+
+1차 우선순위 8개: `getMyProfile`, `getMyRegistration`, `getMySemesterGrades`, `getMyAttendance`, `getAcademicCalendar`, `applyLeave`/`applyReturn`, `applyOfficialLeave`, `submitCourseEvaluation`. 나머지는 필요성이 확인되면 2차로 추가.
 
 > **안전장치 제안**: 쓰기 도구는 모델이 사용자 메시지만 보고 바로 실행하기보다, **"이 내용으로 접수할까요?" 한 번 되묻고 사용자가 확인하면 그다음 턴에 실제로 tool_call을 실행**하는 2단계 확인 플로우를 권장합니다. (mock 데이터라 실제 피해는 없지만, "농담으로 자퇴 신청해줘" 같은 말에도 즉시 상태가 바뀌면 데모 경험이 이상해질 수 있어서입니다.) 이 확인 플로우 자체는 프롬프트 설계 영역이라 API 스펙에는 영향 없고, 아래 응답의 `actions` 필드로 결과만 프론트에 알려주면 됩니다.
 
@@ -511,6 +515,7 @@
 - [ ] 이수과목확인리스트/전체성적조회 같은 "과거 학기 이력"이 현재 개설 10과목과 별개의 mock 시드라는 가정(0.7)이 맞는지
 - [ ] 휴복학/자퇴/공결 등 유형별 신청 취소 가능 기간의 구체적인 날짜/기간 정책
 - [ ] 9번 AI 챗봇의 "2단계 확인 후 실행" 안전장치 제안에 대한 동의 여부
-- [ ] 9.2 챗봇 도구를 "1차 8~10개 우선순위 방식"으로 진행할지 동의 여부, 동의 시 우선순위 목록 확정
+- [ ] 9.2 챗봇 도구 1차 우선순위 8개(✅ 표시)로 확정해도 되는지
+- [ ] 8.3 환불신청의 `withdrawalRequestId`를 선택값으로 둔 것(자퇴 무관 환불도 있을 수 있어서)에 동의하는지
 - [ ] 템플릿 1개뿐이라 모든 가입자의 과거 성적/이수내역이 완전히 동일한 값을 갖는 문제 — 1차는 그대로 진행하기로 함, 추후 개선 필요 시 재논의
 - [ ] 추가로 전달 예정인 화면 목업 반영
