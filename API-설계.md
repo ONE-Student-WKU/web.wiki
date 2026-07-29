@@ -49,7 +49,7 @@
 
 **공유 카탈로그 (모든 학생이 공통으로 참조)**
 - `colleges` / `departments` : 단과대/학과 마스터 (시간표 검색, 회원가입 학과 선택에도 사용)
-- `professors` : 교수 마스터. 0.7에서 확정된 "컴퓨터·소프트웨어공학과 10개 과목" 템플릿에 배정된 교수만큼만 시드 (과목당 교수 1명 기준 최대 10명, 겹치면 더 적음)
+- `professors` : 교수 마스터. 0.7에서 확정된 10개 과목 기준 **9명** 시드 (이상원 교수가 이산수학·빅데이터 2과목 담당이라 10과목이지만 9명)
 - `courses` : 과목 마스터(courseCode, courseName, credits, category) — 시간/분반과 분리
 - `course_offerings` : **학기별 개설강좌**. `offeringId`(surrogate PK) + `UNIQUE(courseCode, year, semester, section)` 복합 유니크 제약. 요일/교시/강의실/담당교수를 여기에 저장.
   > "복합키 구조"로 진행하되, 실제 구현은 자동증가 PK + 복합 UNIQUE 인덱스 조합을 추천합니다. `attendance_records`, `student_courses`, `grades` 등 자식 테이블이 4개 컬럼을 전부 FK로 들고 다니지 않고 `offeringId` 하나만 참조하면 되어 관리가 훨씬 쉬워집니다. 순수 다중 컬럼 PK를 원하시면 말씀해주세요.
@@ -66,7 +66,7 @@
 
 - 템플릿의 과목/시간표/성적/출결 데이터를 회원가입 시 **그 학생 소유의 행(row)으로 복사**합니다 (원본을 공유 참조하면 한 학생의 수업평가 제출/성적정정 요청이 다른 학생에게도 보이는 문제가 생기므로 반드시 복사).
 - 회원가입 시 학과는 템플릿이 1개뿐이므로 **컴퓨터·소프트웨어공학과로 고정**됩니다. 선택 UI를 굳이 보여줄 필요 없이 서버가 자동 배정해도 됩니다. `GET /api/common/departments`는 템플릿이 늘어날 때를 대비해 남겨두되, 현재는 1건만 반환합니다.
-- `professors`도 이 10개 과목에 배정된 교수만큼만 시드 (최대 10명).
+- `professors`는 이 10개 과목에 배정된 9명(이상원 교수가 2과목 담당)만 시드.
 - 10개 과목은 **"현재 학기 개설강좌"**(`course_offerings`) 기준입니다. [7.3 이수과목 확인 리스트](#73-이수과목-확인-리스트)나 [7.4 전체 성적 조회](#74-전체-성적-조회)처럼 **과거 학기 누적 이력**을 보여주는 화면은 이 10개와 별도로, 이미 지나간 학기의 결과로 미리 만들어진 mock 시드를 그대로 사용합니다 (예: "이수과목확인리스트" 화면의 이산수학·데이터구조 등은 현재 개설 10과목에 없어도 됨). `(가정)` 이 해석이 맞는지만 확인 부탁드립니다.
 - **10개 과목 시드 확정**: 6, 4, 8, 10번은 이전에 전달받은 화면 목업(출결조회/교수시간표조회)에 실제로 나온 과목이라 코드·시간·강의실까지 그대로 재사용했습니다. 나머지 4개(2,3,5,7,9번 일부)는 화면에 없던 과목이라 동일한 코드 체계(`374xxx`)와 패턴으로 임시값을 채웠습니다 — **`(가정)` 표시된 시간/강의실/이수구분은 확인 부탁드립니다.**
 
@@ -241,7 +241,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"DEPARTMENT_TIMETABLE_SUCCESS", "message":null, "data":[ { "offeringId":118, "grade":1, "category":"기전", "courseCode":"101288", "courseName":"정전개론(정전1)", "section":"01", "credits":2.0, "dayPeriod":"화34", "professor":"허석", "room":"[교학관]301강의실" } ] }` |
+| 200 | `{ "status":200, "code":"DEPARTMENT_TIMETABLE_SUCCESS", "message":null, "data":[ { "offeringId":101, "grade":3, "category":"선전", "courseCode":"374038", "courseName":"운영체제", "section":"02", "credits":3.0, "dayPeriod":"수2금12", "professor":"복경수", "room":"[프라임관]104소강의실" } ] }` |
 
 전공시간표가 없는 학과는 `data:[]`로 응답, 안내 문구는 프론트 고정 텍스트.
 
@@ -277,7 +277,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"SYLLABUS_SEARCH_SUCCESS", "message":null, "data":[ { "offeringId":501, "year":2026, "semester":2, "courseName":"컴퓨터그래픽스", "courseCode":"374025", "section":"03", "professor":"정성태" } ] }` |
+| 200 | `{ "status":200, "code":"SYLLABUS_SEARCH_SUCCESS", "message":null, "data":[ { "offeringId":104, "year":2026, "semester":2, "courseName":"컴퓨터그래픽스", "courseCode":"374025", "section":"03", "professor":"정성태" } ] }` |
 
 ### 5.2 강의계획서 상세
 | Request method | url | body | 설명 |
@@ -296,7 +296,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"REGISTRATION_SUCCESS", "message":null, "data":{ "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2, "totalCredits":21.0, "courses":[ { "offeringId":214, "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "dayPeriod":"월12,화12", "professor":"이상원", "isRetake":false } ], "weekly":[ ] } }` |
+| 200 | `{ "status":200, "code":"REGISTRATION_SUCCESS", "message":null, "data":{ "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2, "totalCredits":21.0, "courses":[ { "offeringId":110, "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "dayPeriod":"월12,화12", "professor":"이상원", "isRetake":false } ], "weekly":[ ] } }` |
 
 > "수강신청관리"(신청/변경/취소 자체)는 외부 `course.wku.ac.kr` 클론 대상이라 제외.
 
@@ -307,7 +307,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"EVALUATION_LIST_SUCCESS", "message":null, "data":[ { "offeringId":214, "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "professor":"이상원", "isRetake":false, "remark":null, "submitted":false } ] }` |
+| 200 | `{ "status":200, "code":"EVALUATION_LIST_SUCCESS", "message":null, "data":[ { "offeringId":110, "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "professor":"이상원", "isRetake":false, "remark":null, "submitted":false } ] }` |
 
 ### 5.5 수업평가 제출
 | Request method | url | body | 설명 |
@@ -316,7 +316,7 @@
 
 | Response status | data |
 |---|---|
-| 201 | `{ "status":201, "code":"EVALUATION_SUBMIT_SUCCESS", "message":null, "data":{ "offeringId":214, "submitted":true, "submittedAt":"2026-07-29" } }` |
+| 201 | `{ "status":201, "code":"EVALUATION_SUBMIT_SUCCESS", "message":null, "data":{ "offeringId":110, "submitted":true, "submittedAt":"2026-07-29" } }` |
 | 409 | `{ "status":409, "code":"ALREADY_SUBMITTED", "message":null, "data":null }` |
 | 200 | `{ "status":200, "code":"NOT_IN_COURSE_EVALUATION_PERIOD", "message":null, "data":null }` |
 
@@ -331,7 +331,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"ATTENDANCE_COURSE_LIST_SUCCESS", "message":null, "data":[ { "offeringId":501, "courseCode":"374025", "courseName":"컴퓨터그래픽스", "category":"선전", "section":"03", "credits":3.0, "dayPeriod":"화78목5", "professor":"정성태", "room":"[프라임관]302종강실" } ] }` |
+| 200 | `{ "status":200, "code":"ATTENDANCE_COURSE_LIST_SUCCESS", "message":null, "data":[ { "offeringId":104, "courseCode":"374025", "courseName":"컴퓨터그래픽스", "category":"선전", "section":"03", "credits":3.0, "dayPeriod":"화78목5", "professor":"정성태", "room":"[프라임관]302종강실" } ] }` |
 
 ### 6.2 출결 상세
 | Request method | url | body | 설명 |
@@ -350,7 +350,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"OFFICIAL_LEAVE_LIST_SUCCESS", "message":null, "data":[ { "requestId":3, "offeringId":501, "appliedDate":"2026-04-28", "absenceDate":"2026-04-30", "approvalStatus":"PENDING", "reason":"예비군훈련", "courseCode":"374025", "courseName":"컴퓨터그래픽스", "section":"03", "period":7 } ] }` |
+| 200 | `{ "status":200, "code":"OFFICIAL_LEAVE_LIST_SUCCESS", "message":null, "data":[ { "requestId":3, "offeringId":104, "appliedDate":"2026-04-28", "absenceDate":"2026-04-30", "approvalStatus":"PENDING", "reason":"예비군훈련", "courseCode":"374025", "courseName":"컴퓨터그래픽스", "section":"03", "period":7 } ] }` |
 
 > `approvalStatus`는 화면 표시용 필드로만 존재하며, 승인 주체가 없어 API로 값을 바꾸는 기능은 만들지 않습니다.
 
@@ -385,7 +385,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"SEMESTER_GRADE_SUCCESS", "message":null, "data":{ "basicInfo":{ "college":"창의공과대학", "department":"컴퓨터·소프트웨어공학과", "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2 }, "records":[ { "recordId":123, "category":"기전", "courseCode":"374006", "courseName":"이산수학", "credits":3.0, "midterm":30.0, "final":35.0, "attendance":20.0, "assignment":10.0, "etc":5.0, "gpa":4.0, "letterGrade":"A0", "alreadyRequested":false } ] } }` |
+| 200 | `{ "status":200, "code":"SEMESTER_GRADE_SUCCESS", "message":null, "data":{ "basicInfo":{ "college":"창의공과대학", "department":"컴퓨터·소프트웨어공학과", "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2 }, "records":[ { "recordId":123, "offeringId":103, "category":"기전", "courseCode":"374006", "courseName":"이산수학", "credits":3.0, "midterm":30.0, "final":35.0, "attendance":20.0, "assignment":10.0, "etc":5.0, "gpa":4.0, "letterGrade":"A0", "alreadyRequested":false } ] } }` |
 
 > `alreadyRequested`는 "이 과목에 대해 정정요청을 이미 보냈는지"만 의미합니다 (기간 여부와 무관 — 0.5 규칙에 따라 기간 판단은 프론트가 학사일정 API로 별도 확인).
 
