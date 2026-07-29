@@ -56,7 +56,7 @@
 - `academic_calendar` : 학사일정 mock (`type`: LEAVE_APPLICATION / WITHDRAWAL_APPLICATION / OFFICIAL_LEAVE_APPLICATION / COURSE_EVALUATION / GRADE_CORRECTION / TUITION_INVOICE 등, `year`, `semester`, `startDate`, `endDate`)
 
 **학생 개인 데이터 (가입 시 생성)**
-- `students` 확장 : `college`, `department`, `grade`, `admissionYear`, `advisorProfessorId`, `templateId`
+- `students` 확장 : `email`(로그인용, UNIQUE), `college`, `department`, `grade`, `admissionYear`, `advisorProfessorId`, `templateId`
 - `student_courses`, `grades`, `attendance_records`, `academic_status_requests`, `official_leave_requests`, `course_evaluations`, `grade_correction_requests`, `completed_course_summary`/`completed_course_items`, `tuition_invoices`, `refund_requests`
 - `home_shortcuts` : 학생별 홈 화면 바로가기 커스터마이징
 - `chat_conversations` / `chat_messages` : 챗봇 대화 이력
@@ -77,25 +77,27 @@
 ### 1.1 회원가입
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/auth/signup` | `password: String, name: String` | `studentId`는 서버가 **자동 발급** (확정). 형식: `입학년도(4자리) + 순번(4자리)`, 예: 2026년 가입자 첫 번째 → `20260001`. 학과는 템플릿이 1개뿐이라 입력받지 않고 서버가 컴퓨터·소프트웨어공학과로 고정 배정 |
+| POST | `/api/auth/signup` | `email: String, password: String, name: String` | 로그인은 **이메일 기준**(확정). `studentId`는 서버가 자동 발급해서 프로필/학사정보 식별용으로만 사용 (형식: `입학년도4자리+순번4자리`, 예: `20260001`). 학과는 템플릿이 1개(컴퓨터·소프트웨어공학과)뿐이라 자동 배정 |
 
 | Response status | data |
 |---|---|
-| 201 | `{ "status":201, "code":"SIGNUP_SUCCESS", "message":null, "data":{ "studentId":"20260001", "name":"홍길동", "department":"컴퓨터·소프트웨어공학과" } }` |
+| 201 | `{ "status":201, "code":"SIGNUP_SUCCESS", "message":null, "data":{ "email":"hong@example.com", "studentId":"20260001", "name":"홍길동", "department":"컴퓨터·소프트웨어공학과" } }` |
+| 400 | `{ "status":400, "code":"REQUIRED_EMAIL", "message":null, "data":null }` |
 | 400 | `{ "status":400, "code":"REQUIRED_PASSWORD", "message":null, "data":null }` |
 | 400 | `{ "status":400, "code":"REQUIRED_NAME", "message":null, "data":null }` |
+| 409 | `{ "status":409, "code":"EMAIL_ALREADY_EXISTS", "message":null, "data":null }` |
 
 가입 성공 시 서버 내부적으로 0.7의 템플릿 데이터 복사가 함께 일어납니다.
 
 ### 1.2 로그인 / 로그아웃
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/auth/login` | `studentId: String, password: String` | 세션 발급 |
+| POST | `/api/auth/login` | `email: String, password: String` | 세션 발급 |
 | POST | `/api/auth/logout` | - | 세션 종료 |
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"LOGIN_SUCCESS", "message":null, "data":{ "studentId":"20260001", "name":"홍길동" } }` |
+| 200 | `{ "status":200, "code":"LOGIN_SUCCESS", "message":null, "data":{ "email":"hong@example.com", "studentId":"20260001", "name":"홍길동" } }` |
 | 401 | `{ "status":401, "code":"INVALID_CREDENTIALS", "message":null, "data":null }` |
 
 > 비밀번호 변경은 여전히 외부 사이트 클론 영역이라 제외합니다.
@@ -136,10 +138,12 @@
 |---|---|---|---|
 | GET | `/api/home/shortcuts` | - | 내가 설정한 바로가기 목록 |
 | PUT | `/api/home/shortcuts` | `shortcuts: [{ key: String, order: Number }]` | 바로가기 구성 전체 교체 (추가/삭제/순서변경 모두 이 API로 처리) |
+| GET | `/api/home/shortcuts/available` | - | "+" 버튼으로 추가할 때 고를 수 있는 **전체 후보 목록** (확정) |
 
 | Response status | data |
 |---|---|
 | 200 | `{ "status":200, "code":"SHORTCUTS_SUCCESS", "message":null, "data":[ { "key":"timetable", "label":"시간표", "icon":"calendar", "path":"/timetable/registration", "order":1 } ] }` |
+| 200 | `{ "status":200, "code":"AVAILABLE_SHORTCUTS_SUCCESS", "message":null, "data":[ { "key":"timetable", "label":"시간표", "icon":"calendar" }, { "key":"notice", "label":"공지사항", "icon":"bell" }, { "key":"grade", "label":"성적조회", "icon":"chart" }, { "key":"registration", "label":"수강신청", "icon":"book" } ] }` |
 
 ---
 
@@ -250,13 +254,15 @@
 ## 5. 정보서비스 › 수업관리
 
 ### 5.1 강의계획서 검색
+화면 스크린샷 기준: 년도/학기 입력 + "교과목 검색" 조건 드롭다운(교과목명/교과목코드 중 선택) + 검색어 입력.
+
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| GET | `/api/courses/syllabus/search?year=&semester=&keyword=` | - | 과목명/학수번호로 검색해 진입 (교수시간표조회와 동일한 검색→상세 패턴) |
+| GET | `/api/courses/syllabus/search?year=&semester=&searchType=&keyword=` | - | `searchType`: `COURSE_NAME`(교과목명) \| `COURSE_CODE`(교과목코드) |
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"SYLLABUS_SEARCH_SUCCESS", "message":null, "data":[ { "offeringId":501, "courseCode":"374025", "courseName":"컴퓨터그래픽스", "section":"03", "professor":"정성태" } ] }` |
+| 200 | `{ "status":200, "code":"SYLLABUS_SEARCH_SUCCESS", "message":null, "data":[ { "offeringId":501, "year":2026, "semester":2, "courseName":"컴퓨터그래픽스", "courseCode":"374025", "section":"03", "professor":"정성태" } ] }` |
 
 ### 5.2 강의계획서 상세
 | Request method | url | body | 설명 |
@@ -435,9 +441,9 @@
 
 ## 9. AI 챗봇 (`/api/chat`)
 
-기존 `server/services/aiClient.js`의 `getAIChatResponse(userMessage, academicContext)` 스텁을, 위에서 만든 학사정보 API들을 **"함수 호출(function calling)" 도구**로 모델에 연결하는 구조로 확장하는 걸 제안합니다. 홈 화면 상단 검색바("무엇을 찾고 계신가요?")도 별도 검색 API 없이 **이 채팅 API의 입력창**으로 취급합니다 (확정).
+기존 `server/services/aiClient.js`의 `getAIChatResponse(userMessage, academicContext)` 스텁을, 위에서 만든 학사정보 API들을 **"함수 호출(function calling)" 도구**로 모델에 연결하는 구조로 확장합니다 (**확정**). 홈 화면 상단 검색바("무엇을 찾고 계신가요?")도 별도 검색 API 없이 **이 채팅 API의 입력창**으로 취급합니다 (확정).
 
-### 9.1 동작 흐름 (제안)
+### 9.1 동작 흐름 (확정)
 1. 사용자가 "이번 학기 내 시간표 알려줘" 입력
 2. `POST /api/chat` 호출
 3. 서버가 Gemini에 메시지 + "사용 가능한 도구 목록"(아래 표)을 함께 전달
@@ -446,7 +452,7 @@
 6. 모델이 결과를 바탕으로 자연어 답변을 생성 → `reply`로 응답
 
 ### 9.2 챗봇에 연결할 도구(tool) 예시
-**조회(읽기) 도구**
+**도구 개수 관련**: 도구가 너무 많으면(20~30개) 모델이 비슷한 이름의 도구 중 무엇을 호출할지 헷갈려 정확도가 떨어질 수 있습니다. 처음엔 학생들이 실제로 자주 물어볼 법한 것(시간표/성적/출결/신청 상태) 위주로 8~10개만 연결하고, 필요할 때 추가하는 방식을 제안합니다 (확인 필요 — 아래 목록에 ✅ 표시된 것이 1차 우선순위 제안).
 | 도구 이름 | 내부적으로 재사용하는 API |
 |---|---|
 | `getMyProfile` | `GET /api/me` |
@@ -498,14 +504,10 @@
 ---
 
 ## 남은 확인 사항
-- [ ] **10개 과목의 실제 과목명 + 담당교수 리스트** (0.7 템플릿 시드용)
+- [ ] **10개 과목의 실제 과목명 + 담당교수 리스트** (0.7 템플릿 시드용, 오늘 중 전달 예정)
 - [ ] 이수과목확인리스트/전체성적조회 같은 "과거 학기 이력"이 현재 개설 10과목과 별개의 mock 시드라는 가정(0.7)이 맞는지
 - [ ] 휴복학/자퇴/공결 등 유형별 신청 취소 가능 기간의 구체적인 날짜/기간 정책
 - [ ] 9번 AI 챗봇의 "2단계 확인 후 실행" 안전장치 제안에 대한 동의 여부
-- [ ] 로그인 방식: 자동발급 학번을 그대로 로그인 ID로 쓸지, 별도 아이디/이메일을 받을지
-- [ ] 템플릿 1개뿐이라 모든 가입자의 과거 성적/이수내역이 완전히 동일한 값을 갖는 문제 — 그대로 둘지, 약간의 변주를 둘지
-- [ ] 홈 바로가기 "+ 추가"용 **선택 가능한 후보 목록** API 필요 여부 (지금은 "현재 설정값 조회/교체"만 있음)
-- [ ] 9번 챗봇의 구현 방식(함수 호출 vs 단순 컨텍스트 주입) 자체가 아직 제 제안일 뿐 확정된 게 아님
-- [ ] 9.2 도구 목록을 모든 엔드포인트로 확장할지, 일부러 소수로 추릴지 (LLM 도구 선택 정확도 트레이드오프)
-- [ ] 5.1 강의계획서 검색 화면의 실제 검색조건(키워드 vs 학과/학년 드롭다운) — 화면 스크린샷 없어서 임의로 작성
+- [ ] 9.2 챗봇 도구를 "1차 8~10개 우선순위 방식"으로 진행할지 동의 여부, 동의 시 우선순위 목록 확정
+- [ ] 템플릿 1개뿐이라 모든 가입자의 과거 성적/이수내역이 완전히 동일한 값을 갖는 문제 — 1차는 그대로 진행하기로 함, 추후 개선 필요 시 재논의
 - [ ] 추가로 전달 예정인 화면 목업 반영
