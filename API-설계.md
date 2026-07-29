@@ -95,7 +95,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"LOGIN_SUCCESS", "message":null, "data":{ "studentId":"20268421", "name":"홍길동" } }` |
+| 200 | `{ "status":200, "code":"LOGIN_SUCCESS", "message":null, "data":{ "studentId":"20260001", "name":"홍길동" } }` |
 | 401 | `{ "status":401, "code":"INVALID_CREDENTIALS", "message":null, "data":null }` |
 
 > 비밀번호 변경은 여전히 외부 사이트 클론 영역이라 제외합니다.
@@ -222,7 +222,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"DEPARTMENT_TIMETABLE_SUCCESS", "message":null, "data":[ { "grade":1, "category":"기전", "courseCode":"101288", "courseName":"정전개론(정전1)", "section":"01", "credits":2.0, "dayPeriod":"화34", "professor":"허석", "room":"[교학관]301강의실" } ] }` |
+| 200 | `{ "status":200, "code":"DEPARTMENT_TIMETABLE_SUCCESS", "message":null, "data":[ { "offeringId":118, "grade":1, "category":"기전", "courseCode":"101288", "courseName":"정전개론(정전1)", "section":"01", "credits":2.0, "dayPeriod":"화34", "professor":"허석", "room":"[교학관]301강의실" } ] }` |
 
 전공시간표가 없는 학과는 `data:[]`로 응답, 안내 문구는 프론트 고정 텍스트.
 
@@ -256,12 +256,12 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"SYLLABUS_SEARCH_SUCCESS", "message":null, "data":[ { "courseCode":"374025", "courseName":"컴퓨터그래픽스", "section":"03", "professor":"정성태" } ] }` |
+| 200 | `{ "status":200, "code":"SYLLABUS_SEARCH_SUCCESS", "message":null, "data":[ { "offeringId":501, "courseCode":"374025", "courseName":"컴퓨터그래픽스", "section":"03", "professor":"정성태" } ] }` |
 
 ### 5.2 강의계획서 상세
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| GET | `/api/courses/:courseId/syllabus?year=&semester=&section=` | - | 읽기 전용 시드 데이터 |
+| GET | `/api/courses/:offeringId/syllabus` | - | `offeringId`는 `course_offerings`의 surrogate PK (년도/학기/분반까지 이미 포함된 값이라 별도 쿼리 파라미터 불필요) |
 
 | Response status | data |
 |---|---|
@@ -275,7 +275,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"REGISTRATION_SUCCESS", "message":null, "data":{ "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2, "totalCredits":21.0, "courses":[ { "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "dayPeriod":"월12,화12", "professor":"이상원", "isRetake":false } ], "weekly":[ ] } }` |
+| 200 | `{ "status":200, "code":"REGISTRATION_SUCCESS", "message":null, "data":{ "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2, "totalCredits":21.0, "courses":[ { "offeringId":214, "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "dayPeriod":"월12,화12", "professor":"이상원", "isRetake":false } ], "weekly":[ ] } }` |
 
 > "수강신청관리"(신청/변경/취소 자체)는 외부 `course.wku.ac.kr` 클론 대상이라 제외.
 
@@ -286,16 +286,16 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"EVALUATION_LIST_SUCCESS", "message":null, "data":[ { "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "professor":"이상원", "isRetake":false, "remark":null, "submitted":false } ] }` |
+| 200 | `{ "status":200, "code":"EVALUATION_LIST_SUCCESS", "message":null, "data":[ { "offeringId":214, "courseCode":"374124", "courseName":"빅데이터", "section":"01", "credits":3.0, "professor":"이상원", "isRetake":false, "remark":null, "submitted":false } ] }` |
 
 ### 5.5 수업평가 제출
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/courses/evaluation/:courseId` | `answers: Array` | 제출 시 `submitted:true`로 전환 → 프론트는 "제출" 버튼을 "제출완료" 비활성 버튼으로 전환 |
+| POST | `/api/courses/evaluation/:offeringId` | `answers: Array` | 제출 시 `submitted:true`로 전환 → 프론트는 "제출" 버튼을 "제출완료" 비활성 버튼으로 전환 |
 
 | Response status | data |
 |---|---|
-| 201 | `{ "status":201, "code":"EVALUATION_SUBMIT_SUCCESS", "message":null, "data":{ "courseCode":"374124", "submitted":true, "submittedAt":"2026-07-29" } }` |
+| 201 | `{ "status":201, "code":"EVALUATION_SUBMIT_SUCCESS", "message":null, "data":{ "offeringId":214, "submitted":true, "submittedAt":"2026-07-29" } }` |
 | 409 | `{ "status":409, "code":"ALREADY_SUBMITTED", "message":null, "data":null }` |
 | 200 | `{ "status":200, "code":"NOT_IN_EVALUATION_PERIOD", "message":null, "data":null }` |
 
@@ -310,12 +310,12 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"ATTENDANCE_COURSE_LIST_SUCCESS", "message":null, "data":[ { "courseCode":"374025", "courseName":"컴퓨터그래픽스", "category":"선전", "section":"03", "credits":3.0, "dayPeriod":"화78목5", "professor":"정성태", "room":"[프라임관]302종강실" } ] }` |
+| 200 | `{ "status":200, "code":"ATTENDANCE_COURSE_LIST_SUCCESS", "message":null, "data":[ { "offeringId":501, "courseCode":"374025", "courseName":"컴퓨터그래픽스", "category":"선전", "section":"03", "credits":3.0, "dayPeriod":"화78목5", "professor":"정성태", "room":"[프라임관]302종강실" } ] }` |
 
 ### 6.2 출결 상세
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| GET | `/api/attendance/:courseId?year=&semester=` | - | 과목별 출결 요약 + 확인 필요 목록 (mock 시드) |
+| GET | `/api/attendance/:offeringId` | - | 과목별 출결 요약 + 확인 필요 목록 (mock 시드) |
 
 | Response status | data |
 |---|---|
@@ -329,14 +329,14 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"OFFICIAL_LEAVE_LIST_SUCCESS", "message":null, "data":[ { "requestId":3, "appliedDate":"2026-04-28", "absenceDate":"2026-04-30", "approvalStatus":"PENDING", "reason":"예비군훈련", "courseCode":"374025", "courseName":"컴퓨터그래픽스", "section":"03", "period":7 } ] }` |
+| 200 | `{ "status":200, "code":"OFFICIAL_LEAVE_LIST_SUCCESS", "message":null, "data":[ { "requestId":3, "offeringId":501, "appliedDate":"2026-04-28", "absenceDate":"2026-04-30", "approvalStatus":"PENDING", "reason":"예비군훈련", "courseCode":"374025", "courseName":"컴퓨터그래픽스", "section":"03", "period":7 } ] }` |
 
 > `approvalStatus`는 화면 표시용 필드로만 존재하며, 승인 주체가 없어 API로 값을 바꾸는 기능은 만들지 않습니다.
 
 ### 6.4 공결 신청
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| POST | `/api/attendance/official-leave` | `courseId: String, absenceDate: Date, period: Number, reason: String` | 신청 기간 내에만 가능 |
+| POST | `/api/attendance/official-leave` | `offeringId: Number, absenceDate: Date, period: Number, reason: String` | 신청 기간 내에만 가능 |
 
 | Response status | data |
 |---|---|
@@ -364,7 +364,9 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"SEMESTER_GRADE_SUCCESS", "message":null, "data":{ "basicInfo":{ "college":"창의공과대학", "department":"컴퓨터·소프트웨어공학과", "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2 }, "records":[ { "category":"기전", "courseCode":"374006", "courseName":"이산수학", "credits":3.0, "midterm":30.0, "final":35.0, "attendance":20.0, "assignment":10.0, "etc":5.0, "gpa":4.0, "letterGrade":"A0", "correctionRequestable":false } ] } }` |
+| 200 | `{ "status":200, "code":"SEMESTER_GRADE_SUCCESS", "message":null, "data":{ "basicInfo":{ "college":"창의공과대학", "department":"컴퓨터·소프트웨어공학과", "studentId":"20232338", "name":"홍길동", "year":2026, "semester":2 }, "records":[ { "recordId":123, "category":"기전", "courseCode":"374006", "courseName":"이산수학", "credits":3.0, "midterm":30.0, "final":35.0, "attendance":20.0, "assignment":10.0, "etc":5.0, "gpa":4.0, "letterGrade":"A0", "alreadyRequested":false } ] } }` |
+
+> `alreadyRequested`는 "이 과목에 대해 정정요청을 이미 보냈는지"만 의미합니다 (기간 여부와 무관 — 0.5 규칙에 따라 기간 판단은 프론트가 학사일정 API로 별도 확인).
 
 ### 7.2 성적 정정 요청
 | Request method | url | body | 설명 |
@@ -416,7 +418,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"REFUND_LIST_SUCCESS", "message":null, "data":[ { "requestId":5, "applyYear":2026, "applySemester":2, "regYear":2026, "regSemester":2, "reason":"자퇴로 인한 환불", "personalInfoConsent":true, "refundAccount":{ "bank":"전북은행", "accountNumber":"110-***-******", "holderName":"홍길동" }, "refundBaseDate":"2026-07-20", "submittedAt":"2026-07-20", "refundedAt":null, "refundAmount":null, "result":"PENDING" } ] }` |
+| 200 | `{ "status":200, "code":"REFUND_LIST_SUCCESS", "message":null, "data":[ { "requestId":5, "applyYear":2026, "applySemester":2, "regYear":2026, "regSemester":2, "reason":"자퇴로 인한 환불", "personalInfoConsent":true, "refundAccount":{ "bank":"전북은행", "accountNumber":"110123456789", "holderName":"홍길동" }, "refundBaseDate":"2026-07-20", "submittedAt":"2026-07-20", "refundedAt":null, "refundAmount":null, "result":"PENDING" } ] }` |
 
 ### 8.3 환불 신청
 | Request method | url | body | 설명 |
@@ -500,4 +502,10 @@
 - [ ] 이수과목확인리스트/전체성적조회 같은 "과거 학기 이력"이 현재 개설 10과목과 별개의 mock 시드라는 가정(0.7)이 맞는지
 - [ ] 휴복학/자퇴/공결 등 유형별 신청 취소 가능 기간의 구체적인 날짜/기간 정책
 - [ ] 9번 AI 챗봇의 "2단계 확인 후 실행" 안전장치 제안에 대한 동의 여부
+- [ ] 로그인 방식: 자동발급 학번을 그대로 로그인 ID로 쓸지, 별도 아이디/이메일을 받을지
+- [ ] 템플릿 1개뿐이라 모든 가입자의 과거 성적/이수내역이 완전히 동일한 값을 갖는 문제 — 그대로 둘지, 약간의 변주를 둘지
+- [ ] 홈 바로가기 "+ 추가"용 **선택 가능한 후보 목록** API 필요 여부 (지금은 "현재 설정값 조회/교체"만 있음)
+- [ ] 9번 챗봇의 구현 방식(함수 호출 vs 단순 컨텍스트 주입) 자체가 아직 제 제안일 뿐 확정된 게 아님
+- [ ] 9.2 도구 목록을 모든 엔드포인트로 확장할지, 일부러 소수로 추릴지 (LLM 도구 선택 정확도 트레이드오프)
+- [ ] 5.1 강의계획서 검색 화면의 실제 검색조건(키워드 vs 학과/학년 드롭다운) — 화면 스크린샷 없어서 임의로 작성
 - [ ] 추가로 전달 예정인 화면 목업 반영
