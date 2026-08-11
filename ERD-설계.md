@@ -80,7 +80,7 @@ CREATE TABLE students (
 ```
 - API 명세: 1.1(회원가입), 1.2(로그인), 1.3(온보딩), 2.1(`/api/me`)
 - ~~`department`는 현재 학과가 1개뿐이라 별도 마스터 테이블 없이 고정 텍스트로 저장~~ → **정정**: 학과가 2건(구학과/공학3계열)으로 갈리면서 FK로 전환. v3.5의 `colleges`/`departments` FK 구조를 다시 쓰는 셈이지만, 이번엔 회원가입/온보딩 확장성 때문이 아니라 학번별 학과 개편 자체를 표현하기 위함입니다.
-- `major_change_grade`/`second_department_id`/`career_counseling_count`를 온보딩 1회성 입력이 아니라 재학 중 갱신 가능한 필드로 둔 이유: 전과·복수전공·상담 참여는 입학 시점이 아니라 재학 중에 발생하는 이벤트이기 때문. 이 값들을 언제·어떤 화면에서 갱신할지는 아직 미정 (5. 남은 확인 사항 참고)
+- `major_change_grade`는 전과가 이미 일어난 과거 사실이라 온보딩에서 `enrollmentType=MAJOR_CHANGE` 선택 시 조건부로 같이 받습니다(API-설계 1.3). 반면 `second_department_id`(복수전공)/`career_counseling_count`(상담 횟수)는 재학 중 계속 바뀌거나 늘어나는 값이라 온보딩 1회성이 아니라 홈 화면 프로필에서 별도로 갱신합니다(API-설계 2.2).
 - 로그인은 `email` 기준(UNIQUE) — 학번 자동발급 로직도 폐기 (더 이상 학번 식별이 필요한 학적 관련 화면이 없음)
 
 ---
@@ -191,6 +191,7 @@ CREATE TABLE regulation_documents (
   id             INT AUTO_INCREMENT PRIMARY KEY,
   title          VARCHAR(255) NOT NULL,
   category       VARCHAR(30),  -- 학칙 / 이수규정 등
+  source_type    ENUM('CURATED', 'VERBATIM') NOT NULL,  -- 정리 문서 / 원문
   source_url     VARCHAR(500),
   effective_date DATE
 );
@@ -200,14 +201,18 @@ CREATE TABLE regulation_chunks (
   document_id   INT NOT NULL,
   chunk_index   INT NOT NULL,
   content       TEXT NOT NULL,
+  embedding     JSON,  -- 임베딩 벡터. 서버에서 코사인 유사도 계산용
 
   FOREIGN KEY (document_id) REFERENCES regulation_documents(id) ON DELETE CASCADE
 );
 ```
-- API 명세: 2.2(챗봇 대화), 0.5(근거 없으면 모른다고 답하기 원칙)
+- API 명세: 2.3(챗봇 대화), 0.5(근거 없으면 모른다고 답하기 원칙)
 - `regulation_documents.effective_date`: 원문 개정 시 수동 갱신하는 걸 감안해 "이 데이터가 언제 기준인지" 표시용
-- ~~**미수집 상태**: 학칙 원문 확보 전~~ → **해결**: 원광대학교 통합규정관리시스템(rule.wonkwang.ac.kr)에서 학칙·학칙시행규칙·수업관리규정 전문(2026.06.26 개정본)을 확보해 `db/regulations/_source/`에 원본(hwpx/hwp)과 추출 텍스트로 저장해뒀습니다. 청크 분할 기준(조항 단위 등)과 `regulation_documents`/`regulation_chunks` 시드는 아직 미착수.
-- 임베딩 벡터 저장 방식(별도 컬럼 vs 파일/외부 스토어)은 구현 단계에서 결정 — 이 문서는 텍스트 원본 구조까지만 확정
+- ~~**미수집 상태**: 학칙 원문 확보 전~~ → **해결**: 원광대학교 통합규정관리시스템(rule.wonkwang.ac.kr)에서 학칙·학칙시행규칙·수업관리규정 전문(2026.06.26 개정본)을 확보해 `db/regulations/_source/`에 원본(hwpx/hwp)과 추출 텍스트로 저장해뒀습니다.
+- **RAG 소스 전략(확정)**: `db/regulations/*.md`(주제별 정리 문서, 19건)를 주 소스로, `db/regulations/_source/*.txt`(학칙·시행규칙 원문)를 보조 소스로 함께 임베딩하는 하이브리드 방식으로 갑니다. 정리 문서만 쓰면 우리가 안 다룬 주제는 원문에 답이 있어도 챗봇이 불필요하게 "모른다"고 답하게 되고, 원문만 쓰면 조항 간 상호참조가 많아 청크 하나만 봐서는 맥락이 끊기는 경우가 많아서입니다. `source_type`으로 두 소스를 구분합니다.
+- **청크 분할 기준(확정)**: 정리 문서는 `###` 소제목 단위, 원문은 `제N조(...)` 패턴 기준 조 단위로 코드에서 결정론적으로 분할합니다(LLM이 매번 판단하지 않음).
+- **임베딩 저장 방식(확정)**: 현재 규모(청크 수백 개 수준)에서는 외부 벡터 DB가 오버킬이라, `regulation_chunks.embedding`에 벡터를 JSON으로 직접 저장하고 검색 시 서버(Node.js)에서 코사인 유사도를 계산합니다. 청크가 수만 개 이상으로 커지면 재검토가 필요합니다.
+- `regulation_documents`/`regulation_chunks` 실제 시드(청킹 스크립트 실행, 임베딩 생성)는 아직 미착수.
 
 ---
 
@@ -235,7 +240,7 @@ CREATE TABLE chat_messages (
   FOREIGN KEY (conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
 );
 ```
-- API 명세: 2.2(챗봇 대화)
+- API 명세: 2.3(챗봇 대화)
 - `cited_chunk_ids`: 답변마다 근거로 쓴 청크를 기록해서, 화면에서 "출처 보기" 클릭 시 원문을 다시 보여줄 수 있게 함
 
 ---
@@ -243,8 +248,10 @@ CREATE TABLE chat_messages (
 ## 9. 남은 확인 사항
 - `curriculum_requirements`/`curriculum_required_courses` 실제 시드 — 원문은 확보됐으나 DB에는 아직 안 넣음
 - 2017~2025학번의 교양 학점 세부 분해 — 구조적으로 학칙/교육과정 책자 어디에도 없는 것으로 확인됨(전부개정으로 옛 판본이 폐기됨). 학과 사무실 문의가 유일한 경로
-- 전과(몇 학년에 전과했는지)/복수전공(대상 학과)/자기계발상담 횟수를 학생이 언제·어떤 화면에서 입력·갱신하는지 — 온보딩엔 없고, 별도 화면/API가 필요할 수 있음 (미정)
-- 학칙 원문은 확보됐으나 청크 분할 기준(조항 단위 등) 확정, `regulation_documents`/`regulation_chunks` 시드는 미착수
-- 임베딩 저장/검색 방식 확정 (구현 단계)
+- ~~전과/복수전공/자기계발상담 횟수를 학생이 언제·어떤 화면에서 입력·갱신하는지~~ → **확정**: 홈 화면 프로필 영역에서 직접 수정(API-설계 2.3 참고). 챗봇 대화로 상담 횟수를 자동 증가시키는 연동은 추후 과제로 미룸. "이번 학기 상담 완료" 같은 시각적 표시(초록불 등)는 세션별 로그를 안 남기기로 한 결정과 맞지 않아 하지 않기로 함
+- ~~학칙 원문은 확보됐으나 청크 분할 기준(조항 단위 등) 확정~~ → **확정**: 7번 섹션 참고 (하이브리드 소스 + 결정론적 분할 규칙)
+- ~~임베딩 저장/검색 방식 확정~~ → **확정**: 7번 섹션 참고 (`regulation_chunks.embedding` JSON 컬럼 + 서버 코사인 유사도)
+- `regulation_documents`/`regulation_chunks` 실제 시드(청킹 스크립트 실행, 임베딩 생성)는 아직 미착수
 - 마이크로디그리는 스코프에서 제외하기로 결정 (졸업 필수요건이 아닌 순수 선택 인증이라 판단)
 - 광역단위(공학3계열) 학생의 이수유형(복수전공형/전공심화형/전공융합형) 중 전공심화형만 지원, 나머지 두 유형(제2전공/마이크로디그리 조합)은 스코프 제외
+- Claude API 모델: 우선 Haiku 4.5로 시작(검색된 근거를 요약·답변하는 작업이라 저비용 모델로 충분할 것으로 판단), 품질 이슈 있으면 Sonnet으로 승격 검토

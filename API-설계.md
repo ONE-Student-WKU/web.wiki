@@ -72,17 +72,17 @@
 |---|---|---|---|
 | GET | `/api/onboarding/departments` | - | 학과 선택 드롭다운용 목록 (현재 2건) |
 | GET | `/api/onboarding/tracks?departmentId=` | `departmentId` | 세부전공(트랙) 드롭다운용 목록. 공학3계열처럼 광역단위 학과만 결과가 있고, 그 외 학과는 빈 배열 |
-| POST | `/api/onboarding` | `departmentId, admissionYear, enrollmentType, trackId?` | `enrollmentType`: `GENERAL`(일반재학생) / `TRANSFER_ADMISSION`(편입생) / `MAJOR_CHANGE`(전과생). `trackId`는 광역단위 학과이고 이미 2학년 이상이라 트랙을 선택한 상태일 때만 전달(선택값). `requireAuth` 필요 |
+| POST | `/api/onboarding` | `departmentId, admissionYear, enrollmentType, trackId?, majorChangeGrade?` | `enrollmentType`: `GENERAL`(일반재학생) / `TRANSFER_ADMISSION`(편입생) / `MAJOR_CHANGE`(전과생). `trackId`는 광역단위 학과이고 이미 2학년 이상이라 트랙을 선택한 상태일 때만 전달(선택값). `majorChangeGrade`는 `enrollmentType=MAJOR_CHANGE`일 때만 같이 받음(몇 학년에 전과했는지 — 이미 벌어진 과거 사실이라 온보딩 시점에 물어봄). `requireAuth` 필요 |
 
 | Response status | data |
 |---|---|
 | 200 | `{ "status":200, "code":"DEPARTMENTS_SUCCESS", "data":[ { "id":1, "name":"컴퓨터·소프트웨어공학과" }, { "id":2, "name":"공학3계열" } ] }` |
 | 200 | `{ "status":200, "code":"TRACKS_SUCCESS", "data":[ { "id":1, "name":"컴퓨터·소프트웨어공학전공" }, { "id":2, "name":"게임콘텐츠학전공" } ] }` |
-| 200 | `{ "status":200, "code":"ONBOARDING_SUCCESS", "data":{ "departmentId":1, "admissionYear":2023, "enrollmentType":"GENERAL", "trackId":null } }` |
-| 400 | `REQUIRED_DEPARTMENT_ID` / `REQUIRED_ADMISSION_YEAR` / `REQUIRED_ENROLLMENT_TYPE` / `INVALID_ENROLLMENT_TYPE` |
+| 200 | `{ "status":200, "code":"ONBOARDING_SUCCESS", "data":{ "departmentId":1, "admissionYear":2023, "enrollmentType":"GENERAL", "trackId":null, "majorChangeGrade":null } }` |
+| 400 | `REQUIRED_DEPARTMENT_ID` / `REQUIRED_ADMISSION_YEAR` / `REQUIRED_ENROLLMENT_TYPE` / `INVALID_ENROLLMENT_TYPE` / `REQUIRED_MAJOR_CHANGE_GRADE`(`enrollmentType=MAJOR_CHANGE`인데 누락 시) |
 | 409 | `{ "status":409, "code":"ONBOARDING_ALREADY_COMPLETED", "data":null }` — 이미 온보딩 끝낸 계정이 재요청한 경우 (**확정 필요** — 수정 허용할지 논의 필요) |
 
-> **미정**: 전과(몇 학년에 전과했는지)/복수전공(대상 학과)/자기계발심층상담 참여 횟수는 온보딩 시점엔 알 수 없거나 재학 중 계속 바뀌는 값이라 이 API엔 안 넣었습니다. 언제·어떤 화면에서 입력·갱신할지는 아직 미정 (5. 남은 확인 사항 참고).
+> **참고**: 복수전공(대상 학과)/자기계발심층상담 참여 횟수는 온보딩 시점엔 아직 없거나 재학 중 계속 늘어나는 값이라 이 API엔 안 넣었고, 홈 화면 프로필에서 별도로 갱신합니다(2.2 참고).
 
 ---
 
@@ -95,18 +95,32 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"ME_SUCCESS", "data":{ "id":1, "name":"홍길동", "department":"컴퓨터·소프트웨어공학과", "onboardingCompleted":true, "admissionYear":2023, "enrollmentType":"GENERAL" } }` |
+| 200 | `{ "status":200, "code":"ME_SUCCESS", "data":{ "id":1, "name":"홍길동", "department":"컴퓨터·소프트웨어공학과", "onboardingCompleted":true, "admissionYear":2023, "enrollmentType":"GENERAL", "secondDepartment":null, "careerCounselingCount":3 } }` |
 
-### 2.2 챗봇 대화
+### 2.2 프로필 수정
+> 홈 화면 좌측 하단 프로필 영역에서 처리. 복수전공 대상 학과와 자기계발심층상담 참여 횟수는 온보딩 이후에도 계속 바뀌는 값이라 별도 수정 경로가 필요합니다. 챗봇 대화로 상담 횟수를 자동 증가시키는 연동(예: "상담 받았어, 추가해줘")은 추후 과제로 미룹니다 — 지금은 이 화면에서 직접 입력하는 경로만 지원합니다.
+
+| Request method | url | body | 설명 |
+|---|---|---|---|
+| PATCH | `/api/me` | `secondDepartmentId?, careerCounselingCount?` | 둘 중 보낸 필드만 갱신. `requireAuth` 필요 |
+
+| Response status | data |
+|---|---|
+| 200 | `{ "status":200, "code":"ME_UPDATE_SUCCESS", "data":{ "secondDepartmentId":2, "careerCounselingCount":4 } }` |
+| 404 | `{ "status":404, "code":"DEPARTMENT_NOT_FOUND", "data":null }` — 존재하지 않는 `secondDepartmentId` |
+
+### 2.3 챗봇 대화
 | Request method | url | body | 설명 |
 |---|---|---|---|
 | GET | `/api/chat/conversations/current` | - | 가장 최근 대화(`last_active_at` 기준) 이어서 조회, 없으면 새로 생성 |
-| POST | `/api/chat/messages` | `conversationId, message` | 질문 전송. 서버는 (1) 질문을 임베딩 → `regulation_chunks` 유사도 검색, (2) 필요 시 `student_courses`/`curriculum_requirements` 조회, (3) Claude API 호출 후 응답 |
+| POST | `/api/chat/messages` | `conversationId, message` | 질문 전송. 서버는 (1) 질문을 임베딩 → `regulation_chunks` 유사도 검색(서버 코사인 유사도 계산, ERD 7번 참고), (2) 필요 시 `student_courses`/`curriculum_requirements` 조회, (3) Claude API 호출 후 응답 |
 
 | Response status | data |
 |---|---|
 | 200 | `{ "status":200, "code":"CHAT_MESSAGE_SUCCESS", "data":{ "role":"assistant", "content":"전공필수 3과목이 더 필요해요.", "citedChunks":[ { "chunkId":12, "documentTitle":"컴퓨터·소프트웨어공학과 이수규정", "excerpt":"..." } ] } }` |
 | 200 | `{ "status":200, "code":"NO_GROUNDING_FOUND", "data":{ "role":"assistant", "content":"관련 규정을 찾지 못했어요. 학사지원과에 직접 확인해주세요." } }` — 근거 문서에서 못 찾았을 때 (0.5 원칙) |
+
+> **모델 선정(확정)**: Claude Haiku 4.5를 기본으로 씁니다. 이 챗봇이 하는 일은 검색으로 이미 찾아준 근거 자료를 요약·답변하는 것이라(어려운 추론이 아님) 저비용 모델로 충분하다고 판단했고, 실제 사용해보고 품질 이슈가 있으면 Sonnet으로 승격을 검토합니다.
 
 ---
 
@@ -125,13 +139,15 @@
 > ~~`courseId`는 `"374124-01"`(학수번호-분반) 문자열~~ → **정정**: 자동증가 정수로 변경(ERD 4번 참고). 학수번호는 더 이상 저장·노출하지 않습니다.
 
 ### 3.2 내 수강·성적 목록 조회 / 추가 / 수정 / 삭제
-> **전공은 카탈로그 검색, 교양은 직접 입력**입니다. 과목명은 워낙 다양해서 교양까지 카탈로그로 관리하는 게 비효율적이라고 판단했고, 카탈로그에 없는 전공 과목(수집 누락분)도 같은 경로로 등록할 수 있습니다.
+> **전공은 카탈로그 검색, 교양(또는 카탈로그에 없는 전공 과목)은 직접 입력**입니다. 다만 직접 입력이라고 전부 자유 텍스트는 아닙니다 — **자유 텍스트는 과목명(`name`)뿐**이고, `category`(이수구분)와 `letterGrade`(학점)는 둘 다 정해진 값 중에서 고르는 드롭다운입니다(카탈로그 선택 경로든 직접 입력 경로든 동일하게 검증). 과목명만 다양해서 자유 입력이 필요했던 거지, 이수구분·학점까지 자유 텍스트로 둘 이유는 없다고 판단했습니다.
+> - `category` 선택지: `전공필수` / `전공선택` / `교양필수` / `교양선택` / `일반선택` (courses.category와 동일한 ENUM, ERD 4번 참고)
+> - `letterGrade` 선택지: `A+` / `A0` / `B+` / `B0` / `C+` / `C0` / `D+` / `D0` / `F`
 
 | Request method | url | body | 설명 |
 |---|---|---|---|
 | GET | `/api/my-courses?year=&semester=` | - | 목록형 화면. 생략 시 전체 학기 반환 |
-| POST | `/api/my-courses` | **(카탈로그)** `courseId, year, semester` 또는 **(직접입력)** `name, credits, category, year, semester` | 카탈로그 선택 시 `courseId`만, 직접 입력 시 `courseId` 없이 나머지 3개 필드로 |
-| PATCH | `/api/my-courses/:id` | `midterm?, final?, attendanceScore?, assignment?, etc?, letterGrade?` | 성적 직접 입력/수정 |
+| POST | `/api/my-courses` | **(카탈로그)** `courseId, year, semester` 또는 **(직접입력)** `name, credits, category, year, semester` | 카탈로그 선택 시 `courseId`만, 직접 입력 시 `courseId` 없이 나머지 3개 필드로. `category`는 직접 입력 경로에서도 위 5개 값 중 드롭다운으로 고름(자유 텍스트 아님) |
+| PATCH | `/api/my-courses/:id` | `midterm?, final?, attendanceScore?, assignment?, etc?, letterGrade?` | 성적 직접 입력/수정. `letterGrade`는 위 9개 값 중 드롭다운 |
 | DELETE | `/api/my-courses/:id` | - | 잘못 추가한 과목 삭제 |
 
 | Response status | data |
@@ -145,7 +161,7 @@
 | 200 | `{ "status":200, "code":"MY_COURSE_UPDATE_SUCCESS", "data":{ "id":10 } }` (PATCH) |
 | 200 | `{ "status":200, "code":"MY_COURSE_DELETE_SUCCESS", "data":null }` (DELETE) |
 | 400 | `{ "status":400, "code":"INVALID_LETTER_GRADE", "data":null }` — 정의된 학점 값(`A+/A0/B+/B0/C+/C0/D+/D0/F`) 밖의 값 |
-| 400 | `{ "status":400, "code":"INVALID_CATEGORY", "data":null }` — 정의된 이수구분(`전공필수/전공선택/교양필수/교양선택/일반선택`) 밖의 값 (**확정 필요** — 현재 서버 로직 미검증, 프론트 드롭다운으로만 막고 있음) |
+| 400 | `{ "status":400, "code":"INVALID_CATEGORY", "data":null }` — 정의된 이수구분(`전공필수/전공선택/교양필수/교양선택/일반선택`) 밖의 값. `letterGrade`와 동일한 패턴으로 서버가 미리 검증(DB ENUM 에러를 그대로 흘려보내지 않음) |
 
 ### 3.3 시간표형 조회
 | Request method | url | query | 설명 |
@@ -185,9 +201,10 @@
 ## 5. 남은 확인 사항
 - ~~카탈로그 51개 과목의 요일/교시 데이터 재수집 필요~~ → 해결됨 (`course_schedules` 시딩 완료)
 - ~~컴퓨터·소프트웨어공학과 이수규정 원문 확보 필요~~ → 원문은 확보됨(`db/regulations/`, `db/curriculum/`), `curriculum_requirements`/`curriculum_required_courses` DB 시드는 아직 미착수 (4.1 참고)
-- ~~학칙 원문 확보~~ → 해결됨(`db/regulations/_source/`, 원광대 통합규정관리시스템에서 전문 확보). 청크 분할 방식 확정 및 `regulation_documents`/`regulation_chunks` 시드는 아직 미착수
-- 전과/복수전공/자기계발상담 관련 필드(`major_change_grade`, `second_department_id`, `career_counseling_count`)를 갱신하는 API가 아직 없음 — 온보딩과 별개로 언제·어떤 화면에서 입력받을지 미정 (1.3 참고)
-- `INVALID_CATEGORY` 서버 검증 로직 확정 필요 (3.2 참고)
-- Claude API 모델 티어(Haiku/Sonnet) 및 임베딩 모델 선정
+- ~~학칙 원문 확보~~ → 해결됨(`db/regulations/_source/`, 원광대 통합규정관리시스템에서 전문 확보)
+- ~~전과/복수전공/자기계발상담 관련 필드를 갱신하는 API가 아직 없음~~ → **확정**: `major_change_grade`는 온보딩(1.3)에서 조건부로, `second_department_id`/`career_counseling_count`는 홈 화면 프로필(2.2)에서 갱신. 챗봇 연동(자연어로 상담 횟수 증가)은 추후 과제
+- ~~`INVALID_CATEGORY` 서버 검증 로직 확정 필요~~ → **확정**: `letterGrade`와 동일한 패턴으로 서버 사전 검증 (3.2 참고)
+- ~~Claude API 모델 티어 및 임베딩 모델 선정~~ → **확정**: Haiku 4.5로 시작(2.3 참고). 임베딩 저장은 `regulation_chunks.embedding` JSON + 서버 코사인 유사도 계산(ERD 7번 참고)
+- 청크 분할 방식은 확정됨(정리 문서 `###` 단위 + 원문 조 단위, ERD 7번 참고)이나 실제 청킹 스크립트 실행과 `regulation_documents`/`regulation_chunks` 시드는 아직 미착수
 - 마이크로디그리는 스코프 제외로 확정 (졸업 필수요건 아닌 순수 선택 인증)
 - 공학3계열 학생의 이수유형 중 전공심화형만 지원, 복수전공형/전공융합형은 스코프 제외로 확정
