@@ -140,8 +140,7 @@
 |---|---|
 | 200 | `{ "status":200, "code":"CATALOG_SEARCH_SUCCESS", "data":[ { "courseId":124, "name":"빅데이터", "section":"01", "professor":"이상원", "credits":3, "category":"전공선택", "schedule":[{"day":"월","period":1},{"day":"월","period":2}] } ] }` |
 
-> ~~카탈로그의 요일/교시 데이터는 아직 미수집 상태~~ → `course_schedules` 테이블에 시딩 완료되어 있어 `schedule` 필드는 이 테이블과 조인해서 채웁니다 (해결됨).
-> ~~`courseId`는 `"374124-01"`(학수번호-분반) 문자열~~ → **정정**: 자동증가 정수로 변경(ERD 4번 참고). 학수번호는 더 이상 저장·노출하지 않습니다.
+> `schedule` 필드는 `course_schedules` 테이블과 조인해서 채웁니다. `courseId`는 자동증가 정수입니다(ERD 4번 참고) — 학수번호는 더 이상 저장·노출하지 않습니다.
 
 ### 3.2 내 수강·성적 목록 조회 / 추가 / 수정 / 삭제
 > **전공은 카탈로그 검색, 교양(또는 카탈로그에 없는 전공 과목)은 직접 입력**입니다. 다만 직접 입력이라고 전부 자유 텍스트는 아닙니다 — **자유 텍스트는 과목명(`name`)뿐**이고, `category`(이수구분)와 `letterGrade`(학점)는 둘 다 정해진 값 중에서 고르는 드롭다운입니다(카탈로그 선택 경로든 직접 입력 경로든 동일하게 검증). 과목명만 다양해서 자유 입력이 필요했던 거지, 이수구분·학점까지 자유 텍스트로 둘 이유는 없다고 판단했습니다.
@@ -197,9 +196,9 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"GRADUATION_CHECK_SUCCESS", "data":{ "categories":[ { "category":"전공필수", "requiredCredits":42, "earnedCredits":30, "remainingCredits":12, "missingCourses":["운영체제","데이터통신"] } ], "totalRemainingCredits":12, "notes":["2017~2025학번 교양 세부 이수기준은 확인된 자료가 없어 정확한 안내가 어렵습니다. 학사지원과(063-850-5228)에 문의해주세요."] } }` |
+| 200 | `{ "status":200, "code":"GRADUATION_CHECK_SUCCESS", "data":{ "categories":[ { "category":"전공필수", "requiredCredits":42, "earnedCredits":30, "remainingCredits":12, "missingCourses":["운영체제","데이터통신"] } ], "totalRemainingCredits":12, "notes":["학칙상 2017~2025학번의 교양 세부 이수기준은 확인된 자료가 없습니다. 컴퓨터·소프트웨어공학과 사무실(063-850-6788, hak6788@wku.ac.kr)로 문의해주세요."] } }` |
 
-> ~~이수규정 자체가 아직 미수집 상태입니다~~ → 원문은 확보됨(ERD 6번 참고), `curriculum_requirements`/`curriculum_required_courses` DB 시드가 아직 안 된 상태입니다. 단, 2017~2025학번의 교양 학점 세부 분해는 원문 자체가 구조적으로 존재하지 않는 것으로 확인되어 이 학번 구간은 교양 카테고리에 한해 `notes` 필드로 "확인된 자료 없음"을 안내하는 방식을 검토 중입니다(0.5 원칙과 동일한 맥락).
+이수규정 원문은 확보됨(ERD 6번 참고)이나 `curriculum_requirements`/`curriculum_required_courses` DB 시드는 후속 작업으로 남겨둠(6번 참고). **2017~2025학번 교양 학점 세부 분해 대응(확정)**: 원문 자체가 구조적으로 존재하지 않는 게 확인된 항목이라, 추측하지 않고 이 학번 구간의 교양 카테고리에 한해 `notes` 필드로 "학칙상 확인되지 않는다"는 사실 + 학과 사무실 연락처(063-850-6788, hak6788@wku.ac.kr)를 안내합니다 (0.5 원칙과 동일한 맥락).
 
 ---
 
