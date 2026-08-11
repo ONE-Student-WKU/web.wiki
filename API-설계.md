@@ -175,7 +175,7 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"TIMETABLE_SUCCESS", "data":[ { "day":"월", "period":1, "courseId":"374124-01", "name":"빅데이터" } ] }` |
+| 200 | `{ "status":200, "code":"TIMETABLE_SUCCESS", "data":[ { "day":"월", "period":1, "courseId":124, "name":"빅데이터" } ] }` |
 
 ### 3.4 전체 성적 요약
 | Request method | url | 설명 |
