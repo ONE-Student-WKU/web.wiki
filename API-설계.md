@@ -3,6 +3,7 @@
 > 기존 v3.5는 원광대 인트라넷 전 영역(학적/시간표/수업/출결/성적/등록)을 mock으로 재현하는 설계였습니다.
 > 실제 학교 데이터를 가져올 수 없어 전부 허구였던 한계 때문에, **학생이 직접 입력한 자기 학사정보 + 원광대 실제 학칙·이수규정을 근거로 답하는 AI**로 방향을 바꿨습니다 (에브리타임 + 학칙 RAG 챗봇).
 > 완성해야 할 화면은 **4개**뿐입니다: 로그인, 홈(AI 챗봇), 과목 관리(목록형·시간표형·성적요약 통합), 졸업요건 진단.
+> **2026-08-12 갱신**: 학과 개편(2026학번부터 "공학3계열" 광역단위 모집) 확인에 따라 온보딩·과목 관리 API를 갱신했습니다. 자세한 배경은 [ERD-설계](ERD-설계) 참고.
 
 ## 0. 공통 규칙
 
@@ -65,19 +66,23 @@
 | 200 | `{ "status":200, "code":"LOGOUT_SUCCESS", "data":null }` |
 
 ### 1.3 온보딩
-> 가입 직후 1회 진행하는 추가 정보 입력. 학과는 현재 1개(컴퓨터·소프트웨어공학과)뿐이지만, 학과가 늘어날 걸 대비해 고정 텍스트 대신 드롭다운 선택형으로 둠. 입학년도/편입 여부는 학번별로 이수규정이 갈리는 경우가 있어 [졸업요건 진단](#4-졸업요건-진단)에서 사용.
+> 가입 직후 1회 진행하는 추가 정보 입력. 학과는 이제 2건(컴퓨터·소프트웨어공학과 ~2025학번 / 공학3계열 2026학번~)이라 드롭다운 선택형이 필수가 됐습니다. 입학년도/편입 여부는 학번별로 이수규정이 갈리는 경우가 있어 [졸업요건 진단](#4-졸업요건-진단)에서 사용.
 
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| GET | `/api/onboarding/departments` | - | 학과 선택 드롭다운용 목록 (현재 1건) |
-| POST | `/api/onboarding` | `departmentId, admissionYear, enrollmentType` | `enrollmentType`: `GENERAL`(일반재학생) / `TRANSFER_ADMISSION`(편입생) / `MAJOR_CHANGE`(전과생). `requireAuth` 필요 |
+| GET | `/api/onboarding/departments` | - | 학과 선택 드롭다운용 목록 (현재 2건) |
+| GET | `/api/onboarding/tracks?departmentId=` | `departmentId` | 세부전공(트랙) 드롭다운용 목록. 공학3계열처럼 광역단위 학과만 결과가 있고, 그 외 학과는 빈 배열 |
+| POST | `/api/onboarding` | `departmentId, admissionYear, enrollmentType, trackId?` | `enrollmentType`: `GENERAL`(일반재학생) / `TRANSFER_ADMISSION`(편입생) / `MAJOR_CHANGE`(전과생). `trackId`는 광역단위 학과이고 이미 2학년 이상이라 트랙을 선택한 상태일 때만 전달(선택값). `requireAuth` 필요 |
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"DEPARTMENTS_SUCCESS", "data":[ { "id":1, "name":"컴퓨터·소프트웨어공학과" } ] }` |
-| 200 | `{ "status":200, "code":"ONBOARDING_SUCCESS", "data":{ "departmentId":1, "admissionYear":2023, "enrollmentType":"GENERAL" } }` |
+| 200 | `{ "status":200, "code":"DEPARTMENTS_SUCCESS", "data":[ { "id":1, "name":"컴퓨터·소프트웨어공학과" }, { "id":2, "name":"공학3계열" } ] }` |
+| 200 | `{ "status":200, "code":"TRACKS_SUCCESS", "data":[ { "id":1, "name":"컴퓨터·소프트웨어공학전공" }, { "id":2, "name":"게임콘텐츠학전공" } ] }` |
+| 200 | `{ "status":200, "code":"ONBOARDING_SUCCESS", "data":{ "departmentId":1, "admissionYear":2023, "enrollmentType":"GENERAL", "trackId":null } }` |
 | 400 | `REQUIRED_DEPARTMENT_ID` / `REQUIRED_ADMISSION_YEAR` / `REQUIRED_ENROLLMENT_TYPE` / `INVALID_ENROLLMENT_TYPE` |
 | 409 | `{ "status":409, "code":"ONBOARDING_ALREADY_COMPLETED", "data":null }` — 이미 온보딩 끝낸 계정이 재요청한 경우 (**확정 필요** — 수정 허용할지 논의 필요) |
+
+> **미정**: 전과(몇 학년에 전과했는지)/복수전공(대상 학과)/자기계발심층상담 참여 횟수는 온보딩 시점엔 알 수 없거나 재학 중 계속 바뀌는 값이라 이 API엔 안 넣었습니다. 언제·어떤 화면에서 입력·갱신할지는 아직 미정 (5. 남은 확인 사항 참고).
 
 ---
 
@@ -110,33 +115,37 @@
 ### 3.1 개설과목 카탈로그 검색
 | Request method | url | query | 설명 |
 |---|---|---|---|
-| GET | `/api/courses/catalog?keyword=` | `keyword` | 과목 추가 시 검색해서 담기용. 실제 개설과목 카탈로그(현재 51건) 기준 |
+| GET | `/api/courses/catalog?keyword=` | `keyword` | 과목 추가 시 검색해서 담기용. **전공 과목만** 대상(교양은 카탈로그가 없음 — 3.2 참고) |
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"CATALOG_SEARCH_SUCCESS", "data":[ { "courseId":"374124-01", "name":"빅데이터", "professor":"이상원", "credits":3, "schedule":[{"day":"월","period":1},{"day":"월","period":2}] } ] }` |
+| 200 | `{ "status":200, "code":"CATALOG_SEARCH_SUCCESS", "data":[ { "courseId":124, "name":"빅데이터", "section":"01", "professor":"이상원", "credits":3, "category":"전공선택", "schedule":[{"day":"월","period":1},{"day":"월","period":2}] } ] }` |
 
-> ~~카탈로그의 요일/교시 데이터는 아직 미수집 상태~~ → `course_schedules` 테이블에 133건 시딩 완료되어 있어 `schedule` 필드는 이 테이블과 조인해서 채웁니다 (해결됨).
+> ~~카탈로그의 요일/교시 데이터는 아직 미수집 상태~~ → `course_schedules` 테이블에 시딩 완료되어 있어 `schedule` 필드는 이 테이블과 조인해서 채웁니다 (해결됨).
+> ~~`courseId`는 `"374124-01"`(학수번호-분반) 문자열~~ → **정정**: 자동증가 정수로 변경(ERD 4번 참고). 학수번호는 더 이상 저장·노출하지 않습니다.
 
 ### 3.2 내 수강·성적 목록 조회 / 추가 / 수정 / 삭제
+> **전공은 카탈로그 검색, 교양은 직접 입력**입니다. 과목명은 워낙 다양해서 교양까지 카탈로그로 관리하는 게 비효율적이라고 판단했고, 카탈로그에 없는 전공 과목(수집 누락분)도 같은 경로로 등록할 수 있습니다.
+
 | Request method | url | body | 설명 |
 |---|---|---|---|
 | GET | `/api/my-courses?year=&semester=` | - | 목록형 화면. 생략 시 전체 학기 반환 |
-| POST | `/api/my-courses` | `courseId, year, semester` | 카탈로그에서 검색한 과목을 내 목록에 추가 |
+| POST | `/api/my-courses` | **(카탈로그)** `courseId, year, semester` 또는 **(직접입력)** `name, credits, category, year, semester` | 카탈로그 선택 시 `courseId`만, 직접 입력 시 `courseId` 없이 나머지 3개 필드로 |
 | PATCH | `/api/my-courses/:id` | `midterm?, final?, attendanceScore?, assignment?, etc?, letterGrade?` | 성적 직접 입력/수정 |
 | DELETE | `/api/my-courses/:id` | - | 잘못 추가한 과목 삭제 |
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"MY_COURSES_SUCCESS", "data":[ { "id":10, "courseId":"374124-01", "name":"빅데이터", "professor":"이상원", "credits":3, "year":2026, "semester":2, "midterm":38.0, "final":40.0, "letterGrade":"A+" } ] }` |
+| 200 | `{ "status":200, "code":"MY_COURSES_SUCCESS", "data":[ { "id":10, "courseId":124, "name":"빅데이터", "professor":"이상원", "credits":3, "category":"전공선택", "year":2026, "semester":2, "midterm":38.0, "final":40.0, "letterGrade":"A+" } ] }` |
 | 201 | `{ "status":201, "code":"MY_COURSE_ADD_SUCCESS", "data":{ "id":10 } }` |
-| 400 | `REQUIRED_COURSE_ID` / `REQUIRED_YEAR` / `REQUIRED_SEMESTER` (POST) |
-| 404 | `{ "status":404, "code":"COURSE_NOT_FOUND", "data":null }` — POST 시 카탈로그에 없는 `courseId` |
+| 400 | `REQUIRED_YEAR` / `REQUIRED_SEMESTER` (공통), `REQUIRED_NAME` / `REQUIRED_CREDITS` / `REQUIRED_CATEGORY` (직접입력 경로에서 `courseId` 없이 필드 누락 시) |
+| 404 | `{ "status":404, "code":"COURSE_NOT_FOUND", "data":null }` — 카탈로그 경로에서 존재하지 않는 `courseId` |
 | 409 | `{ "status":409, "code":"COURSE_ALREADY_ADDED", "data":null }` — 같은 학기 같은 과목 중복 추가 (POST) |
 | 404 | `{ "status":404, "code":"MY_COURSE_NOT_FOUND", "data":null }` — PATCH/DELETE 대상이 없거나 본인 소유가 아님 |
 | 200 | `{ "status":200, "code":"MY_COURSE_UPDATE_SUCCESS", "data":{ "id":10 } }` (PATCH) |
 | 200 | `{ "status":200, "code":"MY_COURSE_DELETE_SUCCESS", "data":null }` (DELETE) |
 | 400 | `{ "status":400, "code":"INVALID_LETTER_GRADE", "data":null }` — 정의된 학점 값(`A+/A0/B+/B0/C+/C0/D+/D0/F`) 밖의 값 |
+| 400 | `{ "status":400, "code":"INVALID_CATEGORY", "data":null }` — 정의된 이수구분(`전공필수/전공선택/교양필수/교양선택/일반선택`) 밖의 값 (**확정 필요** — 현재 서버 로직 미검증, 프론트 드롭다운으로만 막고 있음) |
 
 ### 3.3 시간표형 조회
 | Request method | url | query | 설명 |
@@ -167,14 +176,18 @@
 
 | Response status | data |
 |---|---|
-| 200 | `{ "status":200, "code":"GRADUATION_CHECK_SUCCESS", "data":{ "categories":[ { "category":"전공필수", "requiredCredits":42, "earnedCredits":30, "remainingCredits":12, "missingCourses":["운영체제","데이터통신"] } ], "totalRemainingCredits":12 } }` |
+| 200 | `{ "status":200, "code":"GRADUATION_CHECK_SUCCESS", "data":{ "categories":[ { "category":"전공필수", "requiredCredits":42, "earnedCredits":30, "remainingCredits":12, "missingCourses":["운영체제","데이터통신"] } ], "totalRemainingCredits":12, "notes":["2017~2025학번 교양 세부 이수기준은 확인된 자료가 없어 정확한 안내가 어렵습니다. 학사지원과(063-850-5228)에 문의해주세요."] } }` |
 
-> 이수규정 자체가 아직 미수집 상태입니다 — `curriculum_requirements`/`curriculum_required_courses` 시드는 컴퓨터·소프트웨어공학과 이수규정 원문 확보 후 채웁니다.
+> ~~이수규정 자체가 아직 미수집 상태입니다~~ → 원문은 확보됨(ERD 6번 참고), `curriculum_requirements`/`curriculum_required_courses` DB 시드가 아직 안 된 상태입니다. 단, 2017~2025학번의 교양 학점 세부 분해는 원문 자체가 구조적으로 존재하지 않는 것으로 확인되어 이 학번 구간은 교양 카테고리에 한해 `notes` 필드로 "확인된 자료 없음"을 안내하는 방식을 검토 중입니다(0.5 원칙과 동일한 맥락).
 
 ---
 
 ## 5. 남은 확인 사항
-- 카탈로그 51개 과목의 요일/교시 데이터 재수집 필요 (3.1 참고)
-- 컴퓨터·소프트웨어공학과 이수규정 원문 확보 필요 (4.1 참고)
-- 학칙 원문 확보 및 청크 분할 방식 확정 필요 (`regulation_chunks`, ERD 설계 참고)
+- ~~카탈로그 51개 과목의 요일/교시 데이터 재수집 필요~~ → 해결됨 (`course_schedules` 시딩 완료)
+- ~~컴퓨터·소프트웨어공학과 이수규정 원문 확보 필요~~ → 원문은 확보됨(`db/regulations/`, `db/curriculum/`), `curriculum_requirements`/`curriculum_required_courses` DB 시드는 아직 미착수 (4.1 참고)
+- ~~학칙 원문 확보~~ → 해결됨(`db/regulations/_source/`, 원광대 통합규정관리시스템에서 전문 확보). 청크 분할 방식 확정 및 `regulation_documents`/`regulation_chunks` 시드는 아직 미착수
+- 전과/복수전공/자기계발상담 관련 필드(`major_change_grade`, `second_department_id`, `career_counseling_count`)를 갱신하는 API가 아직 없음 — 온보딩과 별개로 언제·어떤 화면에서 입력받을지 미정 (1.3 참고)
+- `INVALID_CATEGORY` 서버 검증 로직 확정 필요 (3.2 참고)
 - Claude API 모델 티어(Haiku/Sonnet) 및 임베딩 모델 선정
+- 마이크로디그리는 스코프 제외로 확정 (졸업 필수요건 아닌 순수 선택 인증)
+- 공학3계열 학생의 이수유형 중 전공심화형만 지원, 복수전공형/전공융합형은 스코프 제외로 확정

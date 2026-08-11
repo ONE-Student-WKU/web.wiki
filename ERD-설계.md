@@ -2,14 +2,17 @@
 
 > [API-설계](API-설계) v4.0의 각 섹션 번호를 근거로 작성했습니다.
 > 기존 v3.5(colleges/departments/professors/templates/course_offerings 등 20여 개 테이블, 인트라넷 전 영역)는 전부 폐기합니다.
-> 컴퓨터·소프트웨어공학과 1개 학과, 화면 4개(로그인/홈/과목 관리/졸업요건 진단) 스코프에 맞춰 **10개 테이블**로 대폭 축소했습니다. MySQL 문법 기준.
+> 컴퓨터·소프트웨어공학과 1개 학과, 화면 4개(로그인/홈/과목 관리/졸업요건 진단) 스코프에 맞춰 **12개 테이블**로 대폭 축소했습니다. MySQL 문법 기준.
+> **2026-08-12 갱신**: 학칙 원문·이수규정을 실제로 확보하면서 학과 개편(2026학번부터 "공학3계열" 광역단위 모집으로 전환) 사실이 드러나 학과/트랙/졸업요건 관련 테이블을 다시 설계했습니다. 자세한 배경은 `db/regulations/`, `db/curriculum/` 참고.
 
 ## 1. 전체 구조 개요
 
 | 테이블 | 설명 | 관계 |
 |---|---|---|
+| `departments` | 학과 마스터 (컴퓨터·소프트웨어공학과, 공학3계열 2건) | students(1:N), tracks(1:N), curriculum_requirements(1:N) |
+| `tracks` | 세부전공(트랙) 마스터 — 광역단위 학과에서만 사용 | departments(N:1), students(1:N) |
 | `students` | 학생 계정 | 아래 개인 데이터 전체(1:N) |
-| `courses` | 개설과목 카탈로그 (분반 단위, 현재 51건) | course_schedules(1:N), student_courses(1:N) |
+| `courses` | 개설과목 카탈로그 (분반 단위, 전공만 — 교양은 무카탈로그) | course_schedules(1:N), student_courses(1:N) |
 | `course_schedules` | 과목별 요일/교시 | courses(N:1) |
 | `student_courses` | 내 수강·성적 (통합) | students/courses(N:1) |
 | `curriculum_requirements` | 졸업 이수요건 카테고리·기준학점 | curriculum_required_courses(1:N) |
@@ -19,64 +22,110 @@
 | `chat_conversations` | 챗봇 대화방 | students(N:1), chat_messages(1:N) |
 | `chat_messages` | 챗봇 대화 메시지 (근거 인용 포함) | chat_conversations(N:1) |
 
-`colleges`/`departments`/`professors`/`templates`/`course_offerings`/`leave_requests`/`withdrawal_requests`/`refund_requests`/`tuition_*`/`attendance_records`/`official_leave_requests`/`course_evaluations`/`completed_course_items`/`home_shortcuts`/`shortcut_catalog`/`academic_calendar`는 전부 폐기 — 스코프에서 빠진 기능(학적변동/출결/등록금/교수시간표검색/수업평가/홈바로가기/공지사항)에만 쓰이던 테이블입니다.
+`colleges`/`professors`/`templates`/`course_offerings`/`leave_requests`/`withdrawal_requests`/`refund_requests`/`tuition_*`/`attendance_records`/`official_leave_requests`/`course_evaluations`/`completed_course_items`/`home_shortcuts`/`shortcut_catalog`/`academic_calendar`는 전부 폐기 — 스코프에서 빠진 기능(학적변동/출결/등록금/교수시간표검색/수업평가/홈바로가기/공지사항)에만 쓰이던 테이블입니다.
 
 ---
 
-## 2. 학생 계정
+## 2. 학과·트랙 마스터
+
+```sql
+CREATE TABLE departments (
+  id    INT AUTO_INCREMENT PRIMARY KEY,
+  name  VARCHAR(100) NOT NULL,
+
+  CONSTRAINT uq_departments_name UNIQUE (name)
+);
+
+CREATE TABLE tracks (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  department_id  INT NOT NULL,
+  name           VARCHAR(100) NOT NULL,
+
+  FOREIGN KEY (department_id) REFERENCES departments(id),
+  CONSTRAINT uq_tracks_department_name UNIQUE (department_id, name)
+);
+```
+- API 명세: 1.3(온보딩)
+- **왜 학과가 2건인가**: "컴퓨터·소프트웨어공학과"(~2025학번, 졸업 136점 체계)와 "공학3계열"(2026학번~, 졸업 130점 체계)은 이수구조 자체가 달라서 같은 학과로 취급하면 학번 분기 로직이 꼬입니다. 원광대가 실제로 2026학번부터 광역단위 모집으로 개편한 사실을 학칙 원문·교육과정 책자로 확인했습니다.
+- **tracks가 왜 필요한가**: 공학3계열처럼 광역단위로 입학해 2학년 진급 시 세부전공(컴퓨터·소프트웨어공학전공/게임콘텐츠학전공)을 선택하는 학과 대응. `departments`를 애초에 확장성 때문에 테이블로 분리했던 것과 같은 이유로, 세부전공도 문자열 컬럼이 아니라 FK로 통제된 값만 고르게 함(오타 방지, 2027학번부터 트랙이 "AI공학계열"로 다시 개편될 예정인 것도 이미 확인됨 — 그때 행만 추가하면 됨).
+
+---
+
+## 3. 학생 계정
 
 ```sql
 CREATE TABLE students (
-  id            INT AUTO_INCREMENT PRIMARY KEY,
-  email         VARCHAR(255) NOT NULL,
-  password      VARCHAR(255) NOT NULL,
-  name          VARCHAR(50) NOT NULL,
-  department    VARCHAR(100) DEFAULT '컴퓨터·소프트웨어공학과',
-  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  id                       INT AUTO_INCREMENT PRIMARY KEY,
+  email                    VARCHAR(255) NOT NULL,
+  password                 VARCHAR(255) NOT NULL,
+  name                     VARCHAR(50) NOT NULL,
 
-  CONSTRAINT uq_students_email UNIQUE (email)
+  department_id            INT,
+  track_id                 INT,     -- 공학3계열 등 광역단위 학과만 해당, 2학년 진급 시 선택. 그 외 NULL
+  admission_year           INT,
+  enrollment_type          ENUM('GENERAL', 'TRANSFER_ADMISSION', 'MAJOR_CHANGE'),  -- 일반재학생 / 편입생 / 전과생
+  major_change_grade       TINYINT,  -- 전과생만 해당(몇 학년에 전과했는지). 1·2학년 전과는 전공 전액,
+                                     -- 3·4학년 전과만 최소전공 48학점으로 완화되므로 필요. 그 외 NULL
+  second_department_id     INT,      -- 복수전공 대상 학과. 복수전공 안 하면 NULL
+  career_counseling_count  INT NOT NULL DEFAULT 0,  -- 자기계발심층상담 누적 참여 횟수
+  onboarding_completed_at  TIMESTAMP NULL,
+
+  created_at               TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+  CONSTRAINT uq_students_email UNIQUE (email),
+  FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL,
+  FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE SET NULL,
+  FOREIGN KEY (second_department_id) REFERENCES departments(id) ON DELETE SET NULL
 );
 ```
-- API 명세: 1.1(회원가입), 1.2(로그인), 2.1(`/api/me`)
-- `department`는 현재 학과가 1개뿐이라 별도 마스터 테이블 없이 고정 텍스트로 저장 (v3.5의 `colleges`/`departments`/`departments_id` FK 구조 폐기)
+- API 명세: 1.1(회원가입), 1.2(로그인), 1.3(온보딩), 2.1(`/api/me`)
+- ~~`department`는 현재 학과가 1개뿐이라 별도 마스터 테이블 없이 고정 텍스트로 저장~~ → **정정**: 학과가 2건(구학과/공학3계열)으로 갈리면서 FK로 전환. v3.5의 `colleges`/`departments` FK 구조를 다시 쓰는 셈이지만, 이번엔 회원가입/온보딩 확장성 때문이 아니라 학번별 학과 개편 자체를 표현하기 위함입니다.
+- `major_change_grade`/`second_department_id`/`career_counseling_count`를 온보딩 1회성 입력이 아니라 재학 중 갱신 가능한 필드로 둔 이유: 전과·복수전공·상담 참여는 입학 시점이 아니라 재학 중에 발생하는 이벤트이기 때문. 이 값들을 언제·어떤 화면에서 갱신할지는 아직 미정 (5. 남은 확인 사항 참고)
 - 로그인은 `email` 기준(UNIQUE) — 학번 자동발급 로직도 폐기 (더 이상 학번 식별이 필요한 학적 관련 화면이 없음)
 
 ---
 
-## 3. 과목 카탈로그
+## 4. 과목 카탈로그
 
 ```sql
 CREATE TABLE courses (
-  id         VARCHAR(20) PRIMARY KEY,  -- "374124-01" (학수번호-분반)
+  id         INT AUTO_INCREMENT PRIMARY KEY,
   name       VARCHAR(100) NOT NULL,
+  section    VARCHAR(10),  -- 분반 (예: "01"), 없으면 NULL
   professor  VARCHAR(50),
   credits    DECIMAL(2,1) NOT NULL,
-  category   VARCHAR(20)  -- 기전/선전/교필/교선 등
+  category   ENUM('전공필수', '전공선택', '교양필수', '교양선택', '일반선택'),
+
+  CONSTRAINT uq_courses_name_section UNIQUE (name, section)
 );
 
 CREATE TABLE course_schedules (
   id          INT AUTO_INCREMENT PRIMARY KEY,
-  course_id   VARCHAR(20) NOT NULL,
+  course_id   INT NOT NULL,
   day         VARCHAR(10) NOT NULL,  -- 월/화/수/목/금
   period      INT NOT NULL,
 
   FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 );
 ```
-- API 명세: 3.1(카탈로그 검색), 3.3(시간표형 조회)
-- `courses.id`: v3.5의 `course_offerings` surrogate PK + 복합 UNIQUE 구조 대신, 기존 `db/seed/courses.json`에서 이미 쓰던 `학수번호-분반` 문자열 PK를 그대로 사용 (학기별 개설강좌 버전 관리가 더 이상 필요 없어서 단순화)
-- `course_schedules`: 한 과목이 주 2회 이상 수업하면 행이 여러 개 (`"월34화2"` 같은 문자열 대신 행 단위 분리)
-- **미수집 상태**: 현재 `courses.json`(51건)에는 `professor`/`credits`만 있고 `day`/`period`가 없음 — 원본 화면 캡처에서 요일/교시를 다시 옮겨야 시드 가능
+- API 명세: 3.1(카탈로그 검색), 3.2(직접 입력 경로), 3.3(시간표형 조회)
+- ~~`courses.id`: `학수번호-분반` 문자열 PK~~ → **정정**: 자동증가 정수로 전환. 학수번호는 단순 구분 코드일 뿐이라 앱 내부에서 저장할 이유가 없고(오히려 학수번호를 모르는 과목도 등록 가능해야 함 — 예: 구학과 "기업연계프로젝트2"), `(name, section)`을 자연키로 잡아 재시딩 idempotency를 확보했습니다.
+- **교양은 이제 카탈로그를 두지 않습니다.** 전공은 카탈로그에서 검색·선택하지만, 교양은 과목 종류가 너무 방대해서 학생이 `student_courses`에 직접 입력합니다(아래 5번 참고). 그래서 `courses`는 전공 과목만 다룹니다.
+- `category`를 `VARCHAR`가 아니라 `ENUM`으로 제한한 이유: 학과·트랙과 같은 논리 — 이수구분은 다섯 가지로 고정된 통제된 값이라 자유입력으로 둘 이유가 없습니다.
+- `course_schedules`: 한 과목이 주 2회 이상 수업하면 행이 여러 개
 
 ---
 
-## 4. 내 수강·성적 (통합)
+## 5. 내 수강·성적 (통합)
 
 ```sql
 CREATE TABLE student_courses (
   id                INT AUTO_INCREMENT PRIMARY KEY,
   student_id        INT NOT NULL,
-  course_id         VARCHAR(20) NOT NULL,
+  course_id         INT,              -- 전공(카탈로그 선택)만 채워짐, 교양 자유입력이면 NULL
+  name              VARCHAR(100) NOT NULL,
+  credits           DECIMAL(2,1) NOT NULL,
+  category          ENUM('전공필수', '전공선택', '교양필수', '교양선택', '일반선택') NOT NULL,
   year              INT NOT NULL,
   semester          TINYINT NOT NULL,
   midterm           DECIMAL(5,2),
@@ -88,24 +137,34 @@ CREATE TABLE student_courses (
   letter_grade      VARCHAR(5),
 
   FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
-  FOREIGN KEY (course_id) REFERENCES courses(id)
+  FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE SET NULL
 );
 ```
 - API 명세: 3.2(목록 조회/추가/수정/삭제), 3.4(전체 성적 요약)
 - v3.5의 `student_courses`(등록 여부만) + `grades`(점수) 두 테이블을 **한 테이블로 통합** — Figma에서 "과목 관리" 화면 자체를 하나로 합치기로 한 결정과 대응
+- **`course_id`는 이제 nullable입니다.** 전공은 카탈로그에서 고르면 `course_id`가 채워지고 그 시점의 `name`/`credits`/`category`가 스냅샷으로 복사됩니다(카탈로그가 나중에 바뀌어도 이미 등록한 이수 기록은 안 변함). 교양(또는 카탈로그에 없는 전공 과목)은 `course_id` 없이 `name`/`credits`/`category`를 학생이 직접 입력합니다. 즉 `course_id`는 "카탈로그에서 골랐다는 참고용 연결고리"일 뿐, 실제 이수 기록에 필요한 값은 항상 이 테이블 자체에 있어 `course_id` 유무와 무관하게 조회·학점계산이 가능합니다.
 - 점수 컬럼은 전부 NULL 허용 — 학기 초 과목만 추가하고 성적은 나중에 입력하는 경우 지원
 - 학기별 집계(3.4)는 이 테이블을 `year`/`semester`로 `GROUP BY`해서 계산, 별도 요약 테이블 없음
+- 시간표(3.3)는 `course_schedules`가 있어야 나오므로, `course_id`가 없는 교양 자유입력 과목은 시간표에 표시되지 않습니다(시간 정보 자체가 없으므로 정상 동작).
 
 ---
 
-## 5. 졸업 이수요건
+## 6. 졸업 이수요건
 
 ```sql
 CREATE TABLE curriculum_requirements (
-  id                INT AUTO_INCREMENT PRIMARY KEY,
-  category          VARCHAR(30) NOT NULL,  -- 전공필수/전공선택/교양필수/교양선택/일반선택
-  required_credits  DECIMAL(4,1) NOT NULL,
-  description       VARCHAR(255)
+  id                  INT AUTO_INCREMENT PRIMARY KEY,
+  department_id       INT NOT NULL,
+  category            VARCHAR(30) NOT NULL,  -- 전공필수/전공선택/교양필수/교양선택/일반선택
+  required_credits    DECIMAL(4,1) NOT NULL,
+  description         VARCHAR(255),
+
+  min_admission_year  INT,  -- NULL이면 하한 없음
+  max_admission_year  INT,  -- NULL이면 상한 없음
+  enrollment_type     ENUM('GENERAL', 'TRANSFER_ADMISSION', 'MAJOR_CHANGE'),  -- NULL이면 전체 공통
+  min_course_count    INT,  -- "이 중 최소 N개" 식 OR 조건 (졸업인증제 등). NULL이면 미적용
+
+  FOREIGN KEY (department_id) REFERENCES departments(id)
 );
 
 CREATE TABLE curriculum_required_courses (
@@ -117,12 +176,15 @@ CREATE TABLE curriculum_required_courses (
 );
 ```
 - API 명세: 4.1(졸업요건 진단)
-- `curriculum_required_courses.course_name`을 과목명 텍스트로 둔 이유: 이수규정 원문이 학수번호 대신 과목명으로 필수과목을 지정하는 경우가 많아서. 원문 확보 후 학수번호 매칭이 가능하면 `courses.id` FK로 바꾸는 것 검토
-- **미수집 상태**: 컴퓨터·소프트웨어공학과 이수규정 원문 확보 전까지 이 두 테이블은 빈 상태
+- `min_admission_year`/`max_admission_year`: 같은 학과라도 학번 구간별로 전공 총계 학점이 다릅니다(2010~2016학번 72점 / 2017~2025학번 75점 / 2026학번~ 72점 — 산출 근거도 서로 다름). 이 두 컬럼으로 구간을 표현합니다.
+- `enrollment_type`: 전과(3·4학년)/편입/복수전공생은 일반 재학생과 다른 완화된 최소전공 학점(공학계열 48점)을 적용받습니다(학칙시행규칙 제7·8조로 확인). 같은 `department_id`·학번 구간에 대해 `enrollment_type`별로 별도 행을 둘 수 있게 했습니다.
+- `min_course_count`: `required_credits`(학점 총량) 방식으로 표현이 안 되는 "졸업인증제"류 요건 대응 — 전공현장실습/캡스톤디자인/사회봉사 중 **최소 1개**만 이수하면 되는 것 같은 OR 조건을 `curriculum_required_courses`에 연결된 과목 목록 + 이 컬럼으로 표현합니다.
+- `curriculum_required_courses.course_name`을 과목명 텍스트로 둔 이유: 이수규정 원문이 학수번호 대신 과목명으로 필수과목을 지정하는 경우가 많아서(종교와원불교, 졸업논문 등도 이 구조로 표현)
+- ~~**미수집 상태**: 컴퓨터·소프트웨어공학과 이수규정 원문 확보 전까지 이 두 테이블은 빈 상태~~ → **부분 해결**: 이수규정 원문은 확보됨(`db/regulations/`, `db/curriculum/`) — 졸업학점·전공학점·최소전공 학점·개별 필수과목까지 대부분 정리 완료. 다만 아직 DB에 시드는 안 된 상태이고, 2017~2025학번의 교양 학점 세부 분해(교양필수/교양선택 각 몇 학점)는 원문 자체가 구조적으로 확보 불가능한 것으로 확인됨(6번 항목 참고).
 
 ---
 
-## 6. 학칙·규정 문서 (AI 챗봇 RAG)
+## 7. 학칙·규정 문서 (AI 챗봇 RAG)
 
 ```sql
 CREATE TABLE regulation_documents (
@@ -143,12 +205,13 @@ CREATE TABLE regulation_chunks (
 );
 ```
 - API 명세: 2.2(챗봇 대화), 0.5(근거 없으면 모른다고 답하기 원칙)
-- `regulation_documents.effective_date`: 원문 개정 시 수동 갱신하는 걸 감안해 "이 데이터가 언제 기준인지" 표시용 (기획서에서 논의한 데이터 최신성 리스크 대응)
+- `regulation_documents.effective_date`: 원문 개정 시 수동 갱신하는 걸 감안해 "이 데이터가 언제 기준인지" 표시용
+- ~~**미수집 상태**: 학칙 원문 확보 전~~ → **해결**: 원광대학교 통합규정관리시스템(rule.wonkwang.ac.kr)에서 학칙·학칙시행규칙·수업관리규정 전문(2026.06.26 개정본)을 확보해 `db/regulations/_source/`에 원본(hwpx/hwp)과 추출 텍스트로 저장해뒀습니다. 청크 분할 기준(조항 단위 등)과 `regulation_documents`/`regulation_chunks` 시드는 아직 미착수.
 - 임베딩 벡터 저장 방식(별도 컬럼 vs 파일/외부 스토어)은 구현 단계에서 결정 — 이 문서는 텍스트 원본 구조까지만 확정
 
 ---
 
-## 7. 챗봇 대화
+## 8. 챗봇 대화
 
 ```sql
 CREATE TABLE chat_conversations (
@@ -177,9 +240,11 @@ CREATE TABLE chat_messages (
 
 ---
 
-## 8. 남은 확인 사항
-- 과목 카탈로그 51건의 요일/교시 재수집
-- 컴퓨터·소프트웨어공학과 이수규정 원문 확보 및 `curriculum_requirements`/`curriculum_required_courses` 시드
-- 학칙 원문 확보, 청크 분할 기준(조항 단위 등) 확정, `regulation_documents`/`regulation_chunks` 시드
+## 9. 남은 확인 사항
+- `curriculum_requirements`/`curriculum_required_courses` 실제 시드 — 원문은 확보됐으나 DB에는 아직 안 넣음
+- 2017~2025학번의 교양 학점 세부 분해 — 구조적으로 학칙/교육과정 책자 어디에도 없는 것으로 확인됨(전부개정으로 옛 판본이 폐기됨). 학과 사무실 문의가 유일한 경로
+- 전과(몇 학년에 전과했는지)/복수전공(대상 학과)/자기계발상담 횟수를 학생이 언제·어떤 화면에서 입력·갱신하는지 — 온보딩엔 없고, 별도 화면/API가 필요할 수 있음 (미정)
+- 학칙 원문은 확보됐으나 청크 분할 기준(조항 단위 등) 확정, `regulation_documents`/`regulation_chunks` 시드는 미착수
 - 임베딩 저장/검색 방식 확정 (구현 단계)
-- 실제 마이그레이션(`db/schema.sql`)은 위 미수집 데이터가 어느 정도 채워진 뒤 별도로 작성 — 이 문서는 구조 확정용
+- 마이크로디그리는 스코프에서 제외하기로 결정 (졸업 필수요건이 아닌 순수 선택 인증이라 판단)
+- 광역단위(공학3계열) 학생의 이수유형(복수전공형/전공심화형/전공융합형) 중 전공심화형만 지원, 나머지 두 유형(제2전공/마이크로디그리 조합)은 스코프 제외
