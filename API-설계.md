@@ -80,9 +80,10 @@
 | 200 | `{ "status":200, "code":"TRACKS_SUCCESS", "data":[ { "id":1, "name":"컴퓨터·소프트웨어공학전공" }, { "id":2, "name":"게임콘텐츠학전공" } ] }` |
 | 200 | `{ "status":200, "code":"ONBOARDING_SUCCESS", "data":{ "departmentId":1, "admissionYear":2023, "enrollmentType":"GENERAL", "trackId":null, "majorChangeGrade":null } }` |
 | 400 | `REQUIRED_DEPARTMENT_ID` / `REQUIRED_ADMISSION_YEAR` / `REQUIRED_ENROLLMENT_TYPE` / `INVALID_ENROLLMENT_TYPE` / `REQUIRED_MAJOR_CHANGE_GRADE`(`enrollmentType=MAJOR_CHANGE`인데 누락 시) |
-| 409 | `{ "status":409, "code":"ONBOARDING_ALREADY_COMPLETED", "data":null }` — 이미 온보딩 끝낸 계정이 재요청한 경우 (**확정 필요** — 수정 허용할지 논의 필요) |
+| 409 | `{ "status":409, "code":"ONBOARDING_ALREADY_COMPLETED", "data":null }` — 이미 온보딩 끝낸 계정이 재요청한 경우 |
 
-> **참고**: 복수전공(대상 학과)/자기계발심층상담 참여 횟수는 온보딩 시점엔 아직 없거나 재학 중 계속 늘어나는 값이라 이 API엔 안 넣었고, 홈 화면 프로필에서 별도로 갱신합니다(2.2 참고).
+> **확정**: `POST /api/onboarding`은 최초 1회 전용으로 고정합니다(재요청은 그대로 409). 이후에 학과/전과/트랙이 실제로 바뀌는 경우(예: 재학 중 전과)는 별도 재요청이 아니라 2.2(프로필 수정)의 `PATCH /api/me`로 처리합니다 — 온보딩(최초 설정)과 이후 변경을 API 레벨에서 분리해, "이게 최초 설정인지 수정인지" 헷갈릴 여지를 없앴습니다.
+> 복수전공(대상 학과)/자기계발심층상담 참여 횟수도 마찬가지로 온보딩엔 없고 2.2에서 갱신합니다.
 
 ---
 
@@ -98,16 +99,20 @@
 | 200 | `{ "status":200, "code":"ME_SUCCESS", "data":{ "id":1, "name":"홍길동", "department":"컴퓨터·소프트웨어공학과", "onboardingCompleted":true, "admissionYear":2023, "enrollmentType":"GENERAL", "secondDepartment":null, "careerCounselingCount":3 } }` |
 
 ### 2.2 프로필 수정
-> 홈 화면 좌측 하단 프로필 영역에서 처리. 복수전공 대상 학과와 자기계발심층상담 참여 횟수는 온보딩 이후에도 계속 바뀌는 값이라 별도 수정 경로가 필요합니다. 챗봇 대화로 상담 횟수를 자동 증가시키는 연동(예: "상담 받았어, 추가해줘")은 추후 과제로 미룹니다 — 지금은 이 화면에서 직접 입력하는 경로만 지원합니다.
+> 홈 화면 좌측 하단 프로필 영역에서 처리. 온보딩(1.3)은 최초 1회 전용이라, 그 이후에 바뀌는 값은 전부(가벼운 것/무거운 것 구분 없이) 이 API 하나로 통일합니다.
+> - **가벼운 필드**: `secondDepartmentId`(복수전공 대상 학과), `careerCounselingCount`(상담 횟수) — 다른 데 영향 없이 그 자체로 끝남
+> - **무거운 필드**: `departmentId`/`admissionYear`/`enrollmentType`/`majorChangeGrade`/`trackId` — 이 값들이 바뀌면 [졸업요건 진단](#4-졸업요건-진단)이 적용받는 `curriculum_requirements` 자체가 통째로 바뀝니다(예: 재학 중 실제 전과). 한 엔드포인트에 같이 두기로 했지만, 프론트에서는 이 둘을 시각적으로 구분해서(예: "학적 정보 변경은 신중하게 확인해주세요" 같은 안내) 사용자가 가볍게 여기지 않도록 하는 걸 권장합니다.
+> - 챗봇 대화로 상담 횟수를 자동 증가시키는 연동(예: "상담 받았어, 추가해줘")은 추후 과제로 미룹니다.
 
 | Request method | url | body | 설명 |
 |---|---|---|---|
-| PATCH | `/api/me` | `secondDepartmentId?, careerCounselingCount?` | 둘 중 보낸 필드만 갱신. `requireAuth` 필요 |
+| PATCH | `/api/me` | `secondDepartmentId?, careerCounselingCount?, departmentId?, admissionYear?, enrollmentType?, majorChangeGrade?, trackId?` | 보낸 필드만 갱신. `requireAuth` 필요 |
 
 | Response status | data |
 |---|---|
 | 200 | `{ "status":200, "code":"ME_UPDATE_SUCCESS", "data":{ "secondDepartmentId":2, "careerCounselingCount":4 } }` |
-| 404 | `{ "status":404, "code":"DEPARTMENT_NOT_FOUND", "data":null }` — 존재하지 않는 `secondDepartmentId` |
+| 404 | `{ "status":404, "code":"DEPARTMENT_NOT_FOUND", "data":null }` — 존재하지 않는 `secondDepartmentId`/`departmentId` |
+| 400 | `INVALID_ENROLLMENT_TYPE` / `REQUIRED_MAJOR_CHANGE_GRADE`(`enrollmentType=MAJOR_CHANGE`로 바꾸는데 누락 시) — 1.3과 동일한 검증 규칙 재사용 |
 
 ### 2.3 챗봇 대화
 | Request method | url | body | 설명 |
@@ -202,7 +207,8 @@
 - ~~카탈로그 51개 과목의 요일/교시 데이터 재수집 필요~~ → 해결됨 (`course_schedules` 시딩 완료)
 - ~~컴퓨터·소프트웨어공학과 이수규정 원문 확보 필요~~ → 원문은 확보됨(`db/regulations/`, `db/curriculum/`), `curriculum_requirements`/`curriculum_required_courses` DB 시드는 아직 미착수 (4.1 참고)
 - ~~학칙 원문 확보~~ → 해결됨(`db/regulations/_source/`, 원광대 통합규정관리시스템에서 전문 확보)
-- ~~전과/복수전공/자기계발상담 관련 필드를 갱신하는 API가 아직 없음~~ → **확정**: `major_change_grade`는 온보딩(1.3)에서 조건부로, `second_department_id`/`career_counseling_count`는 홈 화면 프로필(2.2)에서 갱신. 챗봇 연동(자연어로 상담 횟수 증가)은 추후 과제
+- ~~전과/복수전공/자기계발상담 관련 필드를 갱신하는 API가 아직 없음~~ → **확정**: `major_change_grade`는 온보딩(1.3)에서 조건부로 받고, 그 외 재학 중 바뀌는 값(복수전공/상담횟수/학과·전과·트랙 자체 변경)은 전부 2.2(`PATCH /api/me`) 하나로 통일. 챗봇 연동(자연어로 상담 횟수 증가)은 추후 과제
+- ~~`ONBOARDING_ALREADY_COMPLETED` 재요청 시 수정 허용할지~~ → **확정**: 온보딩은 최초 1회 전용 유지(재요청은 그대로 409), 이후 변경은 전부 2.2로 통일(1.3 참고)
 - ~~`INVALID_CATEGORY` 서버 검증 로직 확정 필요~~ → **확정**: `letterGrade`와 동일한 패턴으로 서버 사전 검증 (3.2 참고)
 - ~~Claude API 모델 티어 및 임베딩 모델 선정~~ → **확정**: Haiku 4.5로 시작(2.3 참고). 임베딩 저장은 `regulation_chunks.embedding` JSON + 서버 코사인 유사도 계산(ERD 7번 참고)
 - 청크 분할 방식은 확정됨(정리 문서 `###` 단위 + 원문 조 단위, ERD 7번 참고)이나 실제 청킹 스크립트 실행과 `regulation_documents`/`regulation_chunks` 시드는 아직 미착수
