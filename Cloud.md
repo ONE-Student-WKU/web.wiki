@@ -166,21 +166,33 @@
 
 본 문단은 실제 배포 파이프라인 구축 및 연동 과정에서 발생한 에러(Error) 및 이슈의 원인과 해결 과정을 기록합니다.
 
-### 문제 1. 모노레포 구조 내 모듈 경로 탐색(`MODULE_NOT_FOUND`) 에러
-- **상황**: 루트 디렉터리 수준에서 DB 마이그레이션 스크립트 실행 시 `MODULE_NOT_FOUND` 에러 발생.
-- **원인**: 프론트엔드와 백엔드가 분리된 모노레포(`client/`, `server/`) 구조에서 패키지 의존성(`node_modules`)이 미설치 상태이거나 하위 워크스페이스에 존재함.
-- **해결 방법**: 프로젝트 루트 수준에서 의존성을 일괄 설치(`npm install`)하고, 런타임 스크립트 작성 시 `path.join(__dirname, ...)` 기법을 활용해 절대 경로 기반으로 모듈 및 스키마 파일을 탐색하도록 스크립트 구현.
+### 문제 1. DB SSL 통신 시 `rejectUnauthorized: false`로 인한 검증 미비 및 Aiven CA 인증서 적용
+* **상황**: 초기에 `ssl: { rejectUnauthorized: false }` 설정으로 SSL 암호화를 적용했으나, 대상 서버(Aiven)의 신원 검증이 생략되어 이론상 중간자 공격(MITM)에 취약할 수 있다는 리뷰 피드백 발생.
+* **원인**: 인증서 파일(`ca.pem`) 없이 임시로 SSL 연결을 맺기 위해 신원 검증을 미적용 상태로 둔 구성을 사용함.
+* **해결 방법**:
+  1. Aiven 콘솔에서 프로젝트 CA 인증서(`ca.pem`) 다운로드 및 텍스트 데이터 추출.
+  2. Git 저장소에 비밀 키가 직접 포함되는 것을 방지하기 위해 Vercel 대시보드의 `Environment Variables`에 `DB_CA` 키로 인증서 문자열 등록.
+  3. `server/db.js`에 `ssl: process.env.DB_SSL === 'true' ? { ca: process.env.DB_CA, rejectUnauthorized: true } : undefined` 설정을 적용하여, SSL 암호화와 더불어 대상 서버 신원까지 철저히 검증하도록 보안 강화 완료.
+* **배운 점**: 클라우드 간 통신(Vercel ↔ Aiven)에서도 단순 SSL 암호화에 그치지 않고 CA 인증서 기반 신원 검증(`rejectUnauthorized: true`)까지 적용하는 것이 프로덕션 환경의 보안 표준임을 정립함.
 
-### 문제 2. 상위 브랜치 보안 패치 수용 중 `.gitignore` 머지 충돌(Conflict)
-- **상황**: `main` 브랜치에 반영된 보안 패치(Vite 6 업그레이드 등)로 인해 `package-lock.json` 메타데이터 및 `.gitignore` 파일에서 머지 충돌 발생.
-- **해결 방법**: `main` 브랜치를 로컬 `develop`에 사전 병합하여 최신 패치를 흡수한 후, 작업 브랜치로 최종 병합. `.gitignore` 내 `develop`의 최신 규칙과 `.vercel` 항목을 함께 보존하여 충돌 해소. (하위 작업 브랜치 작업 시 상위 브랜치의 최신 상태를 단계별로 안전하게 흡수하는 Git Flow 병합 메커니즘 적용)
+### 문제 2. 클라우드 DB 웹 콘솔 에디터 부재 시 마이그레이션 스크립트 자동화
+* **상황**: 클라우드 DB 인스턴스 개설 후 웹 콘솔 화면에서 스키마 DDL(`schema.sql`)을 직접 복사/붙여넣기하여 실행할 수 있는 웹 Query Editor 메뉴가 존재하지 않음.
+* **원인**: 일부 클라우드 DB(Aiven for MySQL 등)는 보안 및 아키텍처 상 콘솔 내 웹 SQL 에디터를 기본 제공하지 않음.
+* **해결 방법**: 애플리케이션의 DB 드라이버(`mysql2`)를 활용하는 1회성 마이그레이션 스크립트를 작성하여, CLI/Node.js 명령어 한 줄로 SSL 포트를 거쳐 전체 DDL을 클라우드 DB로 안전하게 전송하고 테이블 생성을 자동 검증함.
+* **배운 점**: 웹 GUI에 의존하지 않고 DDL 스키마를 프로그래밍 방식/CLI로 전달하는 자동화 마이그레이션이 수동 입력 실수를 방지하고 훨씬 높은 안정성을 보장함을 파악함.
 
-### 문제 3. Sticky Comment 전환 후 PR 댓글 2개 생성 현상
+### 문제 3. Vercel Direct Git Connection 해제 및 GitHub Actions 기반 보안 분리
+* **상황**: Vercel 서비스에 Git 저장소 전체에 대한 직접 액세스 권한(Direct Git Connection)을 부여하는 것에 대한 보안 우려 발생.
+* **원인**: 제3자 호스팅 서비스에 저장소 직접 제어 권한을 상시 허용하는 것을 지양하고자 함.
+* **해결 방법**: Vercel 대시보드에서 Git 저장소 직접 연결(Direct Integration)을 해제(Disconnect)하고, 최소 권한 원칙(Principle of Least Privilege)에 따라 Vercel 계정 토큰(`VERCEL_TOKEN`), 조직 ID(`VERCEL_ORG_ID`), 프로젝트 ID(`VERCEL_PROJECT_ID`)를 GitHub Actions Secrets에 주입. GitHub Actions 워크플로우가 직접 CLI로 빌드/배포를 수행하고 PR 댓글로 Preview URL을 남기는 디커플링 보안 파이프라인 수립.
+* **배운 점**: 호스팅 플랫폼과 코드 저장소 간의 직접 결합을 분리하고, CI/CD 파이프라인의 암호화 토큰 제어를 통해 보안성과 자동화 배포 기능을 동시에 달성하는 인프라 보안 패턴을 습득함.
+
+### 문제 4. Sticky Comment 전환 후 PR 댓글 2개 생성 현상
 - **상황**: 워크플로우에 sticky-comment를 적용한 이후에도 PR 페이지에 배포 URL 댓글이 1개가 아닌 2개로 표시됨.
 - **원인**: sticky-comment 액션은 자신이 심어둔 숨겨진 HTML 마커(`<!-- Sticky Pull Request Comment... -->`)가 있는 댓글만 인식해서 갱신함. 전환 이전 `actions/github-script`로 생성된 과거 댓글에는 마커가 없어 그대로 남았고, 전환 이후 새 sticky 댓글이 추가로 생성됨.
 - **해결 방법**: 과거 스타일 댓글은 GitHub에서 수동 삭제. 이후 발생하는 모든 배포는 sticky 댓글 1개에서만 갱신되는 것을 실제 댓글 이력(작성 시각, 마커 유무)으로 확인. (새로 생성되는 PR은 문제 재발 없음)
 
-### 문제 4. 이벤트 중복 트리거로 인한 배포 무한 대기
+### 문제 5. 이벤트 중복 트리거로 인한 배포 무한 대기
 - **상황**: PR 머지 시점에 Vercel 배포가 25분 이상 멈추는 현상 발생.
 - **원인**: 같은 커밋에 대해 `pull_request`(synchronize)와 `push` 이벤트가 거의 동시에 발생하며 워크플로우가 2번 실행됨. 두 실행의 ref 값이 달라 취소되지 않고 동시 실행되면서 Vercel 프로젝트에 배포 2건이 겹쳐 빌드 큐에 걸렸으나 CLI에 타임아웃이 없어 무한 대기 상태에 빠짐.
 - **해결 방법**:
